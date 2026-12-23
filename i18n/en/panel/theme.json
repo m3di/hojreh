@@ -1,0 +1,23 @@
+{
+  "panel.theme.title": "Theme",
+  "panel.theme.draft": "Draft {revision}",
+  "panel.theme.brand": "Brand color",
+  "panel.theme.mode": "Light or dark",
+  "panel.theme.height": "Header height",
+  "panel.theme.height.compact": "Compact",
+  "panel.theme.height.regular": "Regular",
+  "panel.theme.height.tall": "Tall",
+  "panel.theme.menuButton": "Menu button position",
+  "panel.theme.menuButton.before-brand": "Before the shop name",
+  "panel.theme.menuButton.after-brand": "After the shop name",
+  "panel.theme.menuButton.end": "End of the header",
+  "panel.theme.adjusted": "{role} was changed from {requested} to {used} to stay readable.",
+  "panel.theme.adjusted.light": "light",
+  "panel.theme.adjusted.dark": "dark",
+  "panel.theme.publish": "Publish draft",
+  "panel.theme.versions": "Published versions",
+  "panel.theme.versions.none": "Nothing has been published yet.",
+  "panel.theme.version": "Version {version}",
+  "panel.theme.live": "Live",
+  "panel.theme.restore": "Restore to draft"
+}

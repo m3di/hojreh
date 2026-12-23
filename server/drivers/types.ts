@@ -1,0 +1,129 @@
+import type { Readable } from 'node:stream'
+import type { z } from 'zod'
+import type { Money } from '../../shared/money'
+import type { Translated } from '../../shared/translated'
+
+/** What the server gives every driver when it is created. */
+export interface DriverRuntime {
+  /** Public origin of the shop, for callback addresses. */
+  url: string
+  uploadsDir: string
+}
+
+// Payment
+
+export interface PaymentRequest {
+  /** The order's public reference, such as `O-1042`. */
+  order: string
+  amount: Money
+  description: string
+  /** Where the provider sends the customer back. */
+  returnUrl: string
+  customerPhone?: string
+}
+
+export type PaymentStart
+  /** Send the customer to `url`, then verify `reference` when they return. */
+  = | { type: 'redirect', url: string, reference: string }
+    /** Nothing to do online: a person confirms the payment later. */
+    | { type: 'offline', reference: string }
+
+export type PaymentResult
+  = | { status: 'paid', transactionId: string }
+    | { status: 'pending' }
+    | { status: 'failed', reason: string }
+
+export interface PaymentDriver {
+  start(request: PaymentRequest): Promise<PaymentStart>
+  /**
+   * Asks the provider what happened. Called again for the same reference, it must give the same answer
+   * and never charge twice. `amount` is what the order needs: a different paid amount is a failure.
+   */
+  verify(payment: { reference: string, amount: Money }): Promise<PaymentResult>
+  /** Present only with the `refund` capability. */
+  refund?(payment: { transactionId: string, amount: Money }): Promise<{ refundId: string }>
+}
+
+// Messaging
+
+export interface Message {
+  to: string
+  text: string
+  /** Never deliver after this time. */
+  expiresAt: Date
+  urgent: boolean
+}
+
+export type DeliveryStatus = 'queued' | 'sent' | 'delivered' | 'failed' | 'expired'
+
+export interface MessagingDriver {
+  send(message: Message): Promise<{ id: string, status: DeliveryStatus }>
+  /** Present only with the `delivery-status` capability. */
+  status?(id: string): Promise<DeliveryStatus>
+}
+
+// Shipping
+
+export interface ShippingRequest {
+  province: string
+  city: string
+  weightGrams: number
+  subtotal: Money
+}
+
+export interface ShippingRate {
+  id: string
+  label: Translated
+  price: Money
+}
+
+export interface ShippingDriver {
+  /** Empty when the driver cannot ship there. */
+  rates(request: ShippingRequest): Promise<ShippingRate[]>
+  /** Present only with the `tracking` capability. */
+  trackingUrl?(code: string): string
+}
+
+// Storage
+
+export interface StoredFile {
+  stream: Readable
+  contentType: string
+  /** Size of the whole file, also when a range was asked for. */
+  size: number
+}
+
+export interface StorageDriver {
+  /** Keys are lowercase paths such as `products/ab12.webp`. The extension decides the content type. */
+  put(key: string, data: Buffer | Readable): Promise<void>
+  /** `range` is inclusive on both ends, as in HTTP. */
+  get(key: string, range?: { start: number, end: number }): Promise<StoredFile | null>
+  /** Size and type without opening the file. */
+  stat(key: string): Promise<Omit<StoredFile, 'stream'> | null>
+  /** Deleting a missing file is not an error. */
+  delete(key: string): Promise<void>
+  publicUrl(key: string): string
+}
+
+// Definition
+
+export interface DriverKinds {
+  payment: { driver: PaymentDriver, capability: 'refund' }
+  messaging: { driver: MessagingDriver, capability: 'delivery-status' }
+  shipping: { driver: ShippingDriver, capability: 'tracking' }
+  storage: { driver: StorageDriver, capability: never }
+}
+
+export type DriverKind = keyof DriverKinds
+
+export interface DriverDefinition<Kind extends DriverKind = DriverKind, Shape extends z.ZodRawShape = z.ZodRawShape> {
+  kind: Kind
+  id: string
+  name: Required<Translated>
+  capabilities: DriverKinds[Kind]['capability'][]
+  /** Flat object. Mark secrets with `secretField()`; they must be top-level fields. */
+  settings: z.ZodObject<Shape>
+  /** Only for trying things out: the panel must warn when it is enabled. */
+  testOnly?: boolean
+  create(settings: z.output<z.ZodObject<Shape>>, runtime: DriverRuntime): DriverKinds[Kind]['driver']
+}

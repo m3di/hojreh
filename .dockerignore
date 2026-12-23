@@ -1,0 +1,13 @@
+.git
+.github
+.data
+.nuxt
+.output
+node_modules
+coverage
+uploads
+docs
+tests
+.env
+.env.*
+*.log

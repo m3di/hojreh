@@ -1,0 +1,20 @@
+/* Estedad and Mikhak, SIL OFL 1.1: see fonts/LICENSE.txt. */
+@font-face {
+  font-family: Estedad;
+  src: url('./fonts/estedad.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08BD, U+200C-200E, U+2010-2011, U+FB50-FDFC, U+FE70-FEFC;
+}
+@font-face {
+  font-family: 'Estedad Latin';
+  src: url('./fonts/estedad-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Mikhak;
+  src: url('./fonts/mikhak.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}

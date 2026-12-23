@@ -1,0 +1,42 @@
+import type { z } from 'zod'
+import { auditOperations } from './audit'
+import type { AnyOperation, Operation } from './define'
+import { driverOperations } from './drivers'
+import { catalogOperations } from './catalog'
+import { mediaOperations } from './media'
+import { mcpOperations } from './mcp'
+import { ordersOperations } from './orders'
+import { paymentsOperations } from './payments'
+import { createRegistry } from './registry'
+import { settingsOperations } from './settings'
+import { staffOperations } from './staff'
+import { storefrontOperations } from './storefront'
+import { themeOperations } from './theme'
+
+/** Every operation, listed by area. Add yours to its area's list. */
+const all = [
+  ...settingsOperations,
+  ...themeOperations,
+  ...staffOperations,
+  ...driverOperations,
+  ...auditOperations,
+  ...storefrontOperations,
+  ...catalogOperations,
+  ...mediaOperations,
+  ...mcpOperations,
+  ...ordersOperations,
+  ...paymentsOperations,
+] as const
+
+export const registry = createRegistry(all as unknown as AnyOperation[])
+
+type Listed = typeof all[number]
+
+export type OperationName = Listed['name']
+
+type Named<Name extends OperationName> = Extract<Listed, { name: Name }>
+
+export type OperationInput<Name extends OperationName>
+  = Named<Name> extends Operation<string, infer Input, unknown> ? z.input<Input> : never
+
+export type OperationOutput<Name extends OperationName> = Awaited<ReturnType<Named<Name>['run']>>

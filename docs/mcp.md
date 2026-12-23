@@ -8,7 +8,7 @@ The MCP endpoint lets a shop's staff connect their own agent. Hojreh does not in
 |---|---|---|
 | **Direct** | Applied at once, versioned, can be undone | Edit a product, stock, category order, suspend ordering |
 | **Approval** | Saved as a draft with a preview; a person approves in the panel | Publish a theme, bulk price changes, deletion, refunds, messages to many customers |
-| **Never** | Not available through MCP | Payment keys and other secrets, staff accounts and roles, SQL, code, approving a draft |
+| **Never** | Not available through MCP | Payment keys and other secrets, staff accounts and roles, the audit log, SQL, code, approving a draft |
 
 Approval happens only in the panel, by a signed-in person. An agent cannot approve its own draft.
 

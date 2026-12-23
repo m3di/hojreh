@@ -20,7 +20,17 @@ the data and the job queue. Media goes to a storage driver (local disk or S3-com
 
 Every change is an *operation*: a named function with an input schema, a required permission, a risk
 level and a handler. The panel and MCP tools are both thin callers. No surface writes to the database
-any other way, so rules cannot differ between them.
+any other way, so rules cannot differ between them. Sign-in sessions are the one exception: operations
+depend on them, so `server/auth/` manages them and records each sign-in in the audit log.
+
+**After the commit.** `ctx.afterCommit()` runs work once the change is saved, and not at all if it was
+rolled back: calls to other services, deleting files, anything slow. Its failure is logged and never turns
+the saved change into an error. It is not durable: a crash right after the commit loses it. Payments and
+messages therefore also need a stored state or a job, written in the same transaction, to continue from.
+
+**Personal data.** Audit rows outlive orders and customers, so they hold no phone numbers, names or
+addresses. Fields marked with `personalField()`, and values given to `ctx.markPersonal()`, are recorded only
+as `[personal]` or `[personal, changed]`.
 
 ## Data rules
 

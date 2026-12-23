@@ -1,0 +1,269 @@
+import { eq, sql } from 'drizzle-orm'
+import type pg from 'pg'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { PERMISSIONS, ROLE_PERMISSIONS } from '../../shared/permissions'
+import { personalField, secretField } from '../../shared/private-fields'
+import type { Database } from '../../server/db/client'
+import { auditLog, secrets } from '../../server/db/schema'
+import { registry } from '../../server/operations'
+import { hasPermission, VISITOR } from '../../server/operations/actor'
+import { defineOperation } from '../../server/operations/define'
+import { OperationError } from '../../server/operations/errors'
+import { createRegistry } from '../../server/operations/registry'
+import type { RunOperation } from '../../server/operations/runner'
+import { EDITOR, mcpActor, OWNER, testDatabase } from '../support/database'
+
+let pool: pg.Pool
+let db: Database
+let run: RunOperation
+
+beforeAll(async () => { ({ pool, db, run } = await testDatabase()) })
+afterAll(() => pool.end())
+afterEach(() => { vi.restoreAllMocks() })
+
+const base = {
+  description: 'For tests', input: z.strictObject({ name: z.string() }), permission: 'settings.write', risk: 'direct',
+} as const
+
+/** Writes a row, so a rollback can be seen. */
+const write = defineOperation({
+  ...base,
+  name: 'test.write',
+  kind: 'write',
+  async run(ctx, { name }) {
+    await ctx.db.insert(secrets).values({ name, ciphertext: 'x' })
+    ctx.audit({ target: `test/${name}`, before: null, after: { name } })
+    if (name === 'fails') throw new Error('postgres://user:hunter2@db')
+    return { name }
+  },
+})
+
+const exists = async (name: string) => (await db.select().from(secrets).where(eq(secrets.name, name))).length === 1
+const auditOf = (target: string) => db.select().from(auditLog).where(eq(auditLog.target, target))
+const codeOf = (work: Promise<unknown>) => work.then(() => 'ok', (error: OperationError) => error.code)
+
+describe('runner', () => {
+  it('runs a write and records who changed what', async () => {
+    await expect(run(write, { name: 'one' }, OWNER)).resolves.toEqual({ name: 'one' })
+    expect(await exists('one')).toBe(true)
+    expect(await auditOf('test/one')).toMatchObject([{
+      operation: 'test.write', actorType: 'staff', actorLabel: 'Owner', before: null, after: { name: 'one' },
+    }])
+  })
+
+  it('records the MCP connection', async () => {
+    await run(write, { name: 'agent' }, mcpActor(new Set(['settings.write'])))
+    expect(await auditOf('test/agent')).toMatchObject([{ actorType: 'mcp', connectionId: 'c1', actorLabel: 'Owner via Test agent' }])
+  })
+
+  it('names bad fields without repeating their values', async () => {
+    const error = await run(write, { name: 5, extra: 'hunter2' }, OWNER).catch(caught => caught)
+    expect(error).toBeInstanceOf(OperationError)
+    expect(error.toJSON()).toMatchObject({ code: 'invalid_input', details: { issues: [{ path: 'name' }, { code: 'unrecognized_keys' }] } })
+    expect(JSON.stringify(error)).not.toContain('hunter2')
+  })
+
+  it('rolls back everything on failure and hides the reason from the caller', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const error = await run(write, { name: 'fails' }, OWNER).catch(caught => caught)
+    expect(error.code).toBe('internal')
+    expect(JSON.stringify(error)).not.toContain('hunter2')
+    expect(await exists('fails')).toBe(false)
+    expect(await auditOf('test/fails')).toEqual([])
+  })
+
+  it('does not log the values of a failed query', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await run(write, { name: 'hunter2' }, OWNER)
+    await run(write, { name: 'hunter2' }, OWNER).catch(() => {})
+    expect(log).toHaveBeenCalledOnce()
+    expect(log.mock.calls[0]![0]).toContain('23505')
+    expect(log.mock.calls[0]![0]).not.toContain('hunter2')
+  })
+
+  it('refuses a write that forgets its audit entry', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const silent = defineOperation({
+      ...base, name: 'test.silent', kind: 'write',
+      run: ctx => ctx.db.insert(secrets).values({ name: 'silent', ciphertext: 'x' }).then(() => null),
+    })
+    expect(await codeOf(run(silent, { name: 'x' }, OWNER))).toBe('internal')
+    expect(await exists('silent')).toBe(false)
+  })
+
+  it('gives reads a transaction that cannot write', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sneaky = defineOperation({
+      ...base, name: 'test.sneaky', kind: 'read',
+      run: ctx => ctx.db.execute(sql`insert into secrets (name, ciphertext) values ('sneaky', 'x')`).then(() => null),
+    })
+    expect(await codeOf(run(sneaky, { name: 'x' }, OWNER))).toBe('internal')
+    expect(await exists('sneaky')).toBe(false)
+  })
+})
+
+describe('permissions', () => {
+  const never = defineOperation({ ...write, name: 'test.never', risk: 'never' })
+  const approval = defineOperation({ ...write, name: 'test.approval', risk: 'approval' })
+  const open = defineOperation({ ...base, name: 'test.open', kind: 'read', permission: 'public', run: async () => 'open' })
+  const all = new Set(PERMISSIONS)
+
+  it('lets each actor do only what they may', async () => {
+    expect(await codeOf(run(write, { name: 'a' }, EDITOR))).toBe('forbidden')
+    expect(await codeOf(run(write, { name: 'b' }, VISITOR))).toBe('unauthenticated')
+    expect(await codeOf(run(open, { name: 'c' }, VISITOR))).toBe('ok')
+    expect(await codeOf(run(write, { name: 'd' }, { type: 'system', reason: 'test' }))).toBe('ok')
+  })
+
+  it('never gives MCP more than its scopes and its person\'s role', async () => {
+    expect(await codeOf(run(write, { name: 'e' }, mcpActor(new Set(['theme.write']))))).toBe('forbidden')
+    expect(await codeOf(run(write, { name: 'f' }, mcpActor(all, 'editor')))).toBe('forbidden')
+    expect(await codeOf(run(write, { name: 'g' }, mcpActor(all)))).toBe('ok')
+  })
+
+  it('refuses risky operations through MCP even with every scope', async () => {
+    expect(await codeOf(run(never, { name: 'h' }, mcpActor(all)))).toBe('not_available')
+    expect(await codeOf(run(approval, { name: 'i' }, mcpActor(all)))).toBe('approval_required')
+    expect(await codeOf(run(approval, { name: 'j' }, OWNER))).toBe('ok')
+    expect(await exists('h')).toBe(false)
+    expect(await exists('i')).toBe(false)
+  })
+
+  it('lists for MCP only what it can use', () => {
+    const list = createRegistry([write, never, approval, open])
+    expect(list.forMcp(mcpActor(all)).map(item => item.name)).toEqual(['test.write', 'test.approval'])
+    expect(list.forMcp(mcpActor(new Set()))).toEqual([])
+    expect(() => createRegistry([write, write])).toThrow('Two operations')
+  })
+
+  it('keeps staff, secrets and history away from MCP', () => {
+    const visible = registry.forMcp(mcpActor(all)).map(item => item.name)
+    expect(visible.filter(name => /^(?:staff|audit)\./.test(name))).toEqual([])
+    expect(visible).not.toContain('drivers.configure')
+  })
+
+  it('makes each role a subset of the one above', () => {
+    for (const permission of ROLE_PERMISSIONS.editor) expect(ROLE_PERMISSIONS.manager.has(permission)).toBe(true)
+    expect(hasPermission({ ...OWNER, role: 'manager' } as typeof OWNER, 'staff.manage')).toBe(false)
+    expect([...ROLE_PERMISSIONS.owner]).toEqual([...PERMISSIONS])
+  })
+})
+
+describe('audit redaction', () => {
+  it('removes marked fields wherever their value turns up, and secret-looking names', async () => {
+    const login = defineOperation({
+      ...base,
+      name: 'test.connect',
+      kind: 'write',
+      input: z.strictObject({
+        user: z.string(),
+        options: z.array(z.strictObject({ pin: secretField('A pin') }).optional()),
+      }),
+      async run(ctx, input) {
+        ctx.markSecret('dynamic-value')
+        ctx.audit({
+          target: 'test/connect',
+          before: { password: 'old one', nested: [{ apiKey: 'k', hasToken: true }] },
+          after: { ...input, note: 'url?pin=84213', other: 'has dynamic-value inside', plain: 'kept' },
+        })
+        return null
+      },
+    })
+    await run(login, { user: 'sam', options: [{ pin: '84213' }, undefined] }, OWNER)
+    const [row] = await auditOf('test/connect')
+    expect(row!.before).toEqual({ password: '[redacted]', nested: [{ apiKey: '[redacted]', hasToken: true }] })
+    expect(row!.after).toMatchObject({
+      user: 'sam', options: [{ pin: '[redacted]' }, null], note: '[redacted]', other: '[redacted]', plain: 'kept',
+    })
+  })
+})
+
+describe('personal data', () => {
+  const address = z.strictObject({ province: z.string(), street: z.string(), plate: z.number() })
+  const checkout = defineOperation({
+    ...base,
+    name: 'test.checkout',
+    kind: 'write',
+    permission: 'public',
+    input: z.strictObject({
+      phone: personalField(z.string().transform(value => value.replaceAll(' ', ''))).optional(),
+      address: personalField(address),
+      note: z.string(),
+    }),
+    async run(ctx, input) {
+      ctx.markPersonal({ name: 'Leila Karimi' })
+      ctx.audit({
+        target: 'O-1',
+        before: { phone: '09120000000', address: input.address, status: 'new', recipient: 'Leila Karimi', postcode: null },
+        after: {
+          ...input, status: 'placed', recipient: 'Leila Karimi', postcode: null,
+          summary: `Order for Leila Karimi, call ${input.phone}`, copied: [input.address.street, 7],
+        },
+      })
+      return null
+    },
+  })
+
+  it('shows that it changed, never what it is', async () => {
+    const input = { phone: '0935 111 2222', address: { province: 'Yazd', street: 'Bagh Street', plate: 7 }, note: 'ring twice' }
+    await run(checkout, input, VISITOR)
+    const [row] = await auditOf('O-1')
+    expect(row!.before).toEqual({
+      phone: '[personal]', address: '[personal]', status: 'new', recipient: '[personal]', postcode: null,
+    })
+    expect(row!.after).toEqual({
+      phone: '[personal, changed]', address: '[personal]', note: 'ring twice', status: 'placed', recipient: '[personal]', postcode: null,
+      summary: '[personal, changed]', copied: ['[personal, changed]', '[personal, changed]'],
+    })
+    expect(JSON.stringify(row)).not.toMatch(/0912|0935|Leila|Bagh|Yazd/)
+  })
+
+  it('hides an old value also when the field was not sent', async () => {
+    await run(checkout, { address: { province: 'Fars', street: 'Zand Street', plate: 1 }, note: '' }, VISITOR)
+    const rows = await auditOf('O-1')
+    expect(rows).toHaveLength(2)
+    expect(JSON.stringify(rows)).not.toContain('0912')
+  })
+})
+
+describe('after commit', () => {
+  const later = defineOperation({
+    ...base,
+    name: 'test.later',
+    kind: 'write',
+    input: z.strictObject({ name: z.string(), fail: z.boolean().default(false), work: z.array(z.custom<() => unknown>()) }),
+    async run(ctx, { name, fail, work }) {
+      await ctx.db.insert(secrets).values({ name, ciphertext: 'x' })
+      ctx.audit({ target: name })
+      work.forEach(item => ctx.afterCommit(item))
+      if (fail) throw new OperationError('conflict', 'No')
+      return 'saved'
+    },
+  })
+
+  it('sees the committed change, in order, and cannot turn a saved write into a failure', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const seen: unknown[] = []
+    const result = await run(later, {
+      name: 'later',
+      work: [
+        // Another connection: it finds the row only when the transaction is over.
+        async () => seen.push(await exists('later')),
+        async () => { throw new Error('provider is down') },
+        () => seen.push('last'),
+      ],
+    }, OWNER)
+    expect(result).toBe('saved')
+    expect(seen).toEqual([true, 'last'])
+    expect(log).toHaveBeenCalledOnce()
+    expect(log.mock.calls[0]![0]).toContain('test.later after commit')
+  })
+
+  it('does not run when the write is rolled back', async () => {
+    const work = vi.fn()
+    expect(await codeOf(run(later, { name: 'undone', fail: true, work: [work] }, OWNER))).toBe('conflict')
+    expect(await exists('undone')).toBe(false)
+    expect(work).not.toHaveBeenCalled()
+  })
+})

@@ -1,0 +1,60 @@
+import type { z } from 'zod'
+import type { Transaction } from '../db/client'
+import type { Permission } from '../../shared/permissions'
+import type { Actor } from './actor'
+
+/** What an MCP connection may do: run it, only ask for approval, or not see it at all. */
+export type Risk = 'direct' | 'approval' | 'never'
+
+export interface AuditEntry {
+  /** Short stable reference to the thing that changed, such as `theme/draft` or `P-142`. */
+  target: string
+  before?: unknown
+  after?: unknown
+}
+
+export interface OperationContext {
+  /** The operation's transaction. Reads get a read-only one. */
+  db: Transaction
+  actor: Actor
+  now: Date
+  /** Every write calls this once per thing it changed. Secrets are removed before storing. */
+  audit(entry: AuditEntry): void
+  /** Marks a value the input schema could not mark with `secretField()`, so it never reaches the audit log. */
+  markSecret(value: string): void
+  /**
+   * Marks a customer's data that is not in the input under a `personalField()`, such as an address read
+   * from the database. Give the value itself or a whole object. The audit log then shows only whether it changed.
+   */
+  markPersonal(value: unknown): void
+  /**
+   * Runs `work` after the transaction has committed, and never if it rolls back: for calls to other
+   * services, deleting files, and anything slow. The caller's result waits for it, but its failure is only
+   * logged. `ctx.db` is closed by then, so use `getDb()` or another operation.
+   *
+   * Not durable: if the server stops right after the commit, the work is lost. A payment or a message
+   * also needs a stored state or a job in this transaction, from which it can be continued.
+   */
+  afterCommit(work: () => unknown): void
+}
+
+export interface Operation<Name extends string = string, Input extends z.ZodType = z.ZodType, Output = unknown> {
+  /** `area.verb`, lowercase, stable once released. */
+  name: Name
+  /** One or two sentences for people and agents. */
+  description: string
+  kind: 'read' | 'write'
+  input: Input
+  permission: Permission | 'public'
+  risk: Risk
+  run(ctx: OperationContext, input: z.output<Input>): Promise<Output>
+}
+
+export type AnyOperation = Operation<string, z.ZodType, unknown>
+
+export function defineOperation<const Name extends string, Input extends z.ZodType, Output>(
+  operation: Operation<Name, Input, Output>,
+): Operation<Name, Input, Output> {
+  if (!/^[a-z]+(?:-[a-z]+)*\.[a-z]+(?:-[a-z]+)*$/.test(operation.name)) throw new Error(`Bad operation name: ${operation.name}`)
+  return operation
+}

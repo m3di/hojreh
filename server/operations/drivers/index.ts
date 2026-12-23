@@ -1,0 +1,106 @@
+import { and, eq, inArray, like } from 'drizzle-orm'
+import { z } from 'zod'
+import { mergePatch } from '../../../shared/merge-patch'
+import { describeDriver, drivers, findDriver, secretFieldNames, secretName } from '../../drivers/registry'
+import { driverSettings, secrets } from '../../db/schema'
+import { getSecretBox } from '../../runtime'
+import { defineOperation } from '../define'
+import { OperationError } from '../errors'
+import { noInput } from '../inputs'
+import { publicIssues } from '../runner'
+
+export const listDrivers = defineOperation({
+  name: 'drivers.list',
+  description: 'Payment, messaging, shipping and storage drivers, their options, and which are ready. Secrets are never shown.',
+  kind: 'read',
+  input: noInput,
+  permission: 'drivers.manage',
+  risk: 'direct',
+  async run(ctx) {
+    const rows = await ctx.db.select().from(driverSettings)
+    const stored = await ctx.db.select({ name: secrets.name }).from(secrets).where(like(secrets.name, 'driver/%'))
+    const storedNames = new Set(stored.map(row => row.name))
+    return drivers.map((driver) => {
+      const row = rows.find(item => item.kind === driver.kind && item.driver === driver.id)
+      return {
+        ...describeDriver(driver),
+        enabled: row?.enabled ?? false,
+        settings: row?.settings ?? {},
+        secretsSet: secretFieldNames(driver).filter(field => storedNames.has(secretName(driver, field))),
+      }
+    })
+  },
+})
+
+export const configureDriver = defineOperation({
+  name: 'drivers.configure',
+  description: 'Saves a driver\'s settings and secrets, and turns it on or off.',
+  kind: 'write',
+  input: z.strictObject({
+    kind: z.enum(['payment', 'messaging', 'shipping', 'storage']),
+    id: z.string().max(50),
+    enabled: z.boolean().optional(),
+    patch: z.record(z.string(), z.unknown()).default({})
+      .describe('Settings to change; null removes one. Secrets left out keep their stored value'),
+  }),
+  permission: 'drivers.manage',
+  // Secrets are entered only in the panel.
+  risk: 'never',
+  async run(ctx, { kind, id, enabled, patch }) {
+    const driver = findDriver(kind, id)
+    if (!driver) throw new OperationError('not_found', `There is no ${kind} driver named ${id}`)
+    const secretFields = secretFieldNames(driver)
+    for (const field of secretFields) {
+      if (typeof patch[field] === 'string') ctx.markSecret(patch[field])
+    }
+
+    const where = and(eq(driverSettings.kind, kind), eq(driverSettings.driver, id))
+    await ctx.db.insert(driverSettings).values({ kind, driver: id, settings: {} }).onConflictDoNothing()
+    const [current] = await ctx.db.select().from(driverSettings).where(where).for('update')
+    if (!current) throw new Error('driver settings row vanished')
+
+    const names = secretFields.map(field => secretName(driver, field))
+    const stored = names.length
+      ? await ctx.db.select({ name: secrets.name }).from(secrets).where(inArray(secrets.name, names))
+      : []
+    const isStored = (field: string) => stored.some(row => row.name === secretName(driver, field))
+
+    const merged = mergePatch(current.settings, patch) as Record<string, unknown>
+    const problems = driver.settings.safeParse(merged).error?.issues
+      // A stored secret is not in `merged`, and must not be reported as missing.
+      .filter(issue => !(typeof issue.path[0] === 'string' && !(issue.path[0] in patch) && isStored(issue.path[0]))) ?? []
+    if (problems.length) {
+      throw new OperationError('invalid_input', `Settings for ${kind}/${id} are not valid`, {
+        issues: publicIssues({ issues: problems } as z.core.$ZodError),
+      })
+    }
+
+    const changedSecrets: string[] = []
+    for (const field of secretFields) {
+      if (!(field in patch)) continue
+      const name = secretName(driver, field)
+      const value = merged[field]
+      if (typeof value === 'string') {
+        const ciphertext = getSecretBox().seal(name, value)
+        await ctx.db.insert(secrets).values({ name, ciphertext })
+          .onConflictDoUpdate({ target: secrets.name, set: { ciphertext, updatedAt: ctx.now } })
+      }
+      else {
+        await ctx.db.delete(secrets).where(eq(secrets.name, name))
+      }
+      changedSecrets.push(field)
+    }
+
+    const settings = Object.fromEntries(Object.entries(merged).filter(([key]) => !secretFields.includes(key)))
+    const next = { enabled: enabled ?? current.enabled, settings }
+    await ctx.db.update(driverSettings).set({ ...next, updatedAt: ctx.now }).where(where)
+    ctx.audit({
+      target: `driver/${kind}/${id}`,
+      before: { enabled: current.enabled, settings: current.settings },
+      after: { ...next, changedFields: changedSecrets },
+    })
+    return next
+  },
+})
+
+export const driverOperations = [listDrivers, configureDriver] as const

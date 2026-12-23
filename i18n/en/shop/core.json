@@ -1,0 +1,15 @@
+{
+  "shop.menu.open": "Open menu",
+  "shop.menu.close": "Close",
+  "shop.menu.title": "Menu",
+  "shop.home": "Home",
+  "shop.home.empty": "This shop is opening soon.",
+  "shop.language": "Language",
+  "shop.mode": "Appearance",
+  "shop.mode.light": "Light",
+  "shop.mode.dark": "Dark",
+  "shop.mode.system": "Same as device",
+  "shop.error.notFound": "This page was not found.",
+  "shop.error.other": "Something went wrong. Please try again shortly.",
+  "shop.error.back": "Back to home"
+}

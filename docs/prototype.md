@@ -17,21 +17,28 @@ Later: SMS, customer accounts, reviews, feeds, blog, tax rules, partial shipment
 
 ## Contracts
 
-**Operations** live in `server/operations/<area>/`. Each declares `name`, `input` (zod), `permission`, `risk`
-(`direct`, `approval` or `never` for MCP) and `run(ctx, input)`. One runner validates, checks permission,
-opens the transaction, runs the handler and writes the audit row with before/after. Reads use the same runner
-without an audit row. Panel routes and MCP tools only call the runner. A `never` operation is not listed by
-MCP and is refused if called.
+**Operations** live in `server/operations/<area>/`. Each declares `name`, `description`, `kind` (`read` or
+`write`), `input` (zod), `permission`, `risk` (`direct`, `approval` or `never` for MCP) and `run(ctx, input)`.
+One runner checks permission, validates, opens the transaction, runs the handler and writes the audit row with
+before/after. The handler names what changed with `ctx.audit()`; a write that does not is rolled back. Reads use
+the same runner in a read-only transaction, without an audit row. Panel routes and MCP tools only call the
+runner. A `never` operation is not listed by MCP and is refused if called. An `approval` operation called over
+MCP is refused with `approval_required`; recording the request for the panel comes with the MCP work.
+
+Storefront visitors are an actor too, and may run only operations whose permission is `public`.
 
 **Data.** Drizzle on PostgreSQL. Money is an integer in the smallest unit. Translated fields are JSON keyed by
 language. Categories nest at most three levels, enforced in the operation; colour, material and price are filters.
+Migrations are hand-written SQL named `YYYYMMDDHHMM_what.sql`, so parallel branches do not collide. A test
+compares them with the Drizzle schema.
 
 **Theme** is one validated JSON document covering style, variants and composition, with a draft and published
-versions. Unknown keys are rejected, and the schema is readable through MCP. Required header options: height
+versions. Unknown keys are rejected, and the schema is readable through MCP. Restoring a version copies it to the draft. Required header options: height
 (`compact`, `regular`, `tall`), menu button (`before-brand`, `after-brand`, `end`, `none`), and categories
-(`menu`, `inline`, `strip`). Any combination must work on mobile and desktop, in both directions.
+(`menu`, `inline`, `strip`). Any combination must work on mobile and desktop, in both directions,
+except categories in the `menu` without a menu button, which is refused.
 
-**Sections** are one folder each: settings schema, component, sample. Prototype set: hero, category tiles,
+**Sections** are one folder each in `app/sections/`: settings schema, component, sample. Prototype set: hero, category tiles,
 product row, video strip, product spotlight with variant switch, banner, rich text.
 
 ## Friction reports

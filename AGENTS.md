@@ -11,3 +11,49 @@ in the same change.
 - Reserve space for anything that loads late. Animate only `transform` and `opacity`.
 - No runtime dependency on a foreign service: fonts and assets are self-hosted.
 - This repository is public. Never commit credentials, private hostnames or customer data.
+- Never log an error object from the database: it carries row values. Throw it, and the runner logs its safe parts.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `npm run dev` | Dev server on port 5173, with its own PostgreSQL unless `DATABASE_URL` is set |
+| `npm run lint` / `npm run typecheck` | ESLint / types of the app, server, scripts and tests |
+| `npm test`, `npx vitest run tests/server/auth.test.ts` | All tests, or one file |
+| `npm run build && npm run smoke` | Build, then use the built server over HTTP on a new database |
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `server/operations/<area>/` | Operations. Each area exports a list that `server/operations/index.ts` joins |
+| `server/db/` | `migrations/*.sql` (source of truth), `schema/<area>.ts` (typed view), migration runner |
+| `server/drivers/<kind>/<id>/` | Drivers, listed in `registry.ts`; interfaces in `types.ts` |
+| `server/auth/`, `server/security/` | Sessions, setup, passwords; encryption, redaction, rate limits |
+| `server/runtime.ts`, `server/http.ts` | Services of the running server; helpers for routes |
+| `server/api/`, `routes/`, `middleware/`, `plugins/` | Thin HTTP layer |
+| `shared/` | Code for server and browser: theme, palette, settings, money, digits, `permissions/<area>.ts` |
+| `app/` | Vue app. `pages/[lang]/` is the storefront, `pages/panel/` the panel, `sections/<type>/` page sections |
+| `app/navigation/<area>.ts` | Links in the panel's menu |
+| `i18n/<language>/{shop,panel}/<area>.json` | Interface text. Panel text is never sent to the storefront |
+| `tests/contracts/` | What every driver of a kind must pass |
+
+Shared lists are split by area, so parallel work stays in separate files: `core`, `theme` (with content),
+`catalog`, `media`, `mcp`, `orders`, `payments`. Every area file is already listed in its `index.ts`.
+
+## How to add
+
+- **An operation:** `defineOperation` in its area, and add it to the area's list. The panel calls it with
+  `useOperation()('area.verb', input)`; no route is needed. Mark secret inputs with `secretField()` and customers'
+  data with `personalField()`; use `ctx.markSecret()` and `ctx.markPersonal()` for values that are not in the input.
+- **A table or column:** a new file `server/db/migrations/YYYYMMDDHHMM_what.sql`, and the same in
+  `schema/<area>.ts`. Never edit a migration that was released.
+- **A setting or theme option:** a key with a default. Renaming or removing one needs a new document version
+  and a step in `migrations` (`shared/documents.ts`).
+- **A permission:** in `shared/permissions/<area>.ts`, with the roles that have it besides the owner.
+- **A section:** a folder in `app/sections/`, listed in `areas/content.ts` or `areas/catalog.ts` and in the
+  `.components.ts` file beside it.
+- **A panel page:** `app/pages/panel/…`, with a link in `app/navigation/<area>.ts`.
+- **A driver:** its folder, a line in `registry.ts`, and a test that calls the contract of its kind.
+- **An endpoint without cookies** (MCP, provider callbacks): list its path in `COOKIELESS` in
+  `server/middleware/2.security.ts`, or cross-site protection refuses it.

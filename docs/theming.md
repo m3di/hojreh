@@ -34,9 +34,11 @@ generated from them in a perceptual color space (OKLCH).
 ## Dark mode
 
 Available in storefront and panel from the start. A shop chooses light, dark, or system with a toggle.
-The right mode is set before first paint, so there is no flash. Shops can add a dark logo, and product
+The right mode is set before first paint, so there is no flash:
+the visitor's choice is a cookie, and cached pages are kept per mode. Shops can add a dark logo, and product
 photos sit on a soft tile.
 
 ## Publishing
 
-Edits go to a draft with a preview link. Publishing creates a version, and any version can be restored.
+Edits go to a draft with a preview link. Publishing creates a version, and any version can be
+restored: it is copied to the draft, then published like any other change.

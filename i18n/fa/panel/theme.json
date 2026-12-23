@@ -1,0 +1,23 @@
+{
+  "panel.theme.title": "پوسته",
+  "panel.theme.draft": "پیش‌نویس {revision}",
+  "panel.theme.brand": "رنگ اصلی",
+  "panel.theme.mode": "روشن یا تیره",
+  "panel.theme.height": "بلندی سربرگ",
+  "panel.theme.height.compact": "کوتاه",
+  "panel.theme.height.regular": "معمولی",
+  "panel.theme.height.tall": "بلند",
+  "panel.theme.menuButton": "جای دکمه‌ی منو",
+  "panel.theme.menuButton.before-brand": "پیش از نام فروشگاه",
+  "panel.theme.menuButton.after-brand": "پس از نام فروشگاه",
+  "panel.theme.menuButton.end": "انتهای سربرگ",
+  "panel.theme.adjusted": "برای خوانا ماندن، {role} از {requested} به {used} تغییر کرد.",
+  "panel.theme.adjusted.light": "حالت روشن",
+  "panel.theme.adjusted.dark": "حالت تیره",
+  "panel.theme.publish": "انتشار پیش‌نویس",
+  "panel.theme.versions": "نسخه‌های منتشرشده",
+  "panel.theme.versions.none": "هنوز نسخه‌ای منتشر نشده است.",
+  "panel.theme.version": "نسخه‌ی {version}",
+  "panel.theme.live": "روی سایت",
+  "panel.theme.restore": "برگرداندن به پیش‌نویس"
+}
