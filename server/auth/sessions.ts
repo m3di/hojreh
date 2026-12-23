@@ -1,10 +1,11 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { and, eq, gt, isNull, lt } from 'drizzle-orm'
 import type { Role } from '../../shared/permissions'
 import type { Database } from '../db/client'
 import { sessions, staff } from '../db/schema'
 import type { Actor } from '../operations/actor'
 import { writeAudit } from '../operations/runner'
+import { hashToken } from '../security/tokens'
 
 const DAY = 24 * 60 * 60 * 1000
 export const SESSION_DAYS = 30
@@ -13,9 +14,6 @@ const IDLE_DAYS = 7
 const TOUCH_EVERY = 5 * 60 * 1000
 
 export type StaffActor = Extract<Actor, { type: 'staff' }>
-
-/** Only the hash is stored, so a copy of the database holds no usable session. */
-const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
 
 /**
  * Sessions are the identity that operations rely on, so they are managed here and not by an operation.

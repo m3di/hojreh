@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { referenceField, toReference } from '../../../shared/references'
 import { mergeTranslated, translatedPatch, translatedText } from '../../../shared/translated'
 import { media } from '../../db/schema'
-import type { OperationContext } from '../define'
+import type { OperationContext, ReviewContext } from '../define'
 import { defineOperation } from '../define'
 import { OperationError } from '../errors'
 import { downloadError, openPublicUrl } from './download'
@@ -130,7 +130,7 @@ export const listMedia = defineOperation({
   },
 })
 
-async function getRow(ctx: OperationContext, id: number, lock = false): Promise<MediaRow> {
+async function getRow(ctx: ReviewContext, id: number, lock = false): Promise<MediaRow> {
   const query = ctx.db.select().from(media).where(eq(media.id, id))
   const [row] = await (lock ? query.for('update') : query)
   if (!row) throw new OperationError('not_found', `There is no media item ${toReference('M', id)}. media.list shows what exists.`)
@@ -175,6 +175,17 @@ export const updateMedia = defineOperation({
   },
 })
 
+async function requireUnused(ctx: ReviewContext, id: number): Promise<MediaRow> {
+  // The lock waits for anyone who is attaching this item, so the check below sees it.
+  const row = await getRow(ctx, id, true)
+  const ref = toReference('M', id)
+  const usedBy = await mediaUsage(ctx, id)
+  if (usedBy.length) {
+    throw new OperationError('conflict', `${ref} is used by ${usedBy.join(', ')}. Remove it there first.`, { reason: 'in_use', usedBy })
+  }
+  return row
+}
+
 export const deleteMedia = defineOperation({
   name: 'media.delete',
   description: 'Deletes an image or video and its files for good. Refused while something uses it.',
@@ -182,14 +193,13 @@ export const deleteMedia = defineOperation({
   input: z.strictObject({ media: referenceField('M') }),
   permission: 'media.write',
   risk: 'approval',
+  async review(ctx, { media: id }) {
+    const { kind, name, alt } = await requireUnused(ctx, id)
+    return [{ target: toReference('M', id), before: { kind, name, alt } }]
+  },
   async run(ctx, { media: id }) {
-    // The lock waits for anyone who is attaching this item, so the check below sees it.
-    const row = await getRow(ctx, id, true)
+    const row = await requireUnused(ctx, id)
     const ref = toReference('M', id)
-    const usedBy = await mediaUsage(ctx, id)
-    if (usedBy.length) {
-      throw new OperationError('conflict', `${ref} is used by ${usedBy.join(', ')}. Remove it there first.`, { reason: 'in_use', usedBy })
-    }
     await ctx.db.delete(media).where(eq(media.id, id))
     ctx.audit({ target: ref, before: { kind: row.kind, name: row.name, alt: row.alt } })
     ctx.afterCommit(async () => {

@@ -5,7 +5,7 @@ import { parseReference, referenceField, toReference } from '../../../shared/ref
 import { mergeTranslated, translatedText } from '../../../shared/translated'
 import { categories, productCategories, productMedia, products, variants } from '../../db/schema'
 import type { ProductStatus } from '../../db/schema'
-import type { OperationContext } from '../define'
+import type { OperationContext, ReviewContext } from '../define'
 import { defineOperation } from '../define'
 import { OperationError } from '../errors'
 import { loadMedia, mediaView, requireMedia } from '../media/view'
@@ -16,7 +16,7 @@ import { oldSlugs, saveSlugs } from './slugs'
 import { LOW_STOCK } from './stock'
 import { loadTree, notFound, withDescendants } from './tree'
 import {
-  cleanOptions, lockProduct, MAX_VARIANTS, newVariant, optionsField, productNotFound, saveVariants, variantsOf, variantView,
+  cleanOptions, lockProduct, stockFacts, MAX_VARIANTS, newVariant, optionsField, productNotFound, saveVariants, variantsOf, variantView,
 } from './variants'
 import type { ProductRow } from './variants'
 
@@ -38,7 +38,7 @@ const fields = {
 }
 
 /** The product with everything staff can change, as `catalog.get-product` returns it. */
-async function productView(ctx: OperationContext, row: ProductRow) {
+async function productView(ctx: ReviewContext, row: ProductRow) {
   const own = await variantsOf(ctx, row.id)
   const links = await ctx.db.select({ id: productCategories.categoryId }).from(productCategories)
     .where(eq(productCategories.productId, row.id)).orderBy(asc(productCategories.position))
@@ -208,6 +208,12 @@ export const deleteProduct = defineOperation({
   input: z.strictObject({ product: referenceField('P') }),
   permission: 'catalog.write',
   risk: 'approval',
+  async review(ctx, { product }) {
+    const before = await productView(ctx, await lockProduct(ctx, product))
+    return [{ target: before.ref, before }]
+  },
+  volatile: ['stock'],
+  facts: (ctx, { product }) => stockFacts(ctx, product),
   async run(ctx, { product: id }) {
     const row = await lockProduct(ctx, id)
     const before = await productView(ctx, row)

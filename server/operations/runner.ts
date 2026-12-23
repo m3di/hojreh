@@ -7,7 +7,7 @@ import { collectPrivate, leaves, noPrivateValues, redact } from '../security/red
 import type { PrivateValues } from '../security/redact'
 import { actorLabel, hasPermission, staffIdOf } from './actor'
 import type { Actor } from './actor'
-import type { AuditEntry, Operation } from './define'
+import type { AuditEntry, Operation, OperationContext } from './define'
 import { OperationError } from './errors'
 import { requireStorableText } from './storable'
 import { canRetry, isCommitUnknown, pauseBeforeRetry } from './transaction-outcome'
@@ -21,8 +21,16 @@ export type RunOperation = <Input extends z.ZodType, Output>(
   actor: Actor,
 ) => Promise<Output>
 
+/** For an operation that runs inside another one. */
+export interface Nested {
+  /** The outer operation. Work for after the commit or a rollback waits for what happens to that one. */
+  outer: OperationContext
+  /** Sees what the operation changed, and undoes it by throwing. */
+  check?(entries: AuditEntry[]): void
+}
+
 /** The only way to run an operation: permission, validation, transaction, handler, audit. */
-export function createRunner(db: Database): RunOperation {
+export function createRunner(db: Database | Transaction, nested?: Nested): RunOperation {
   return async (operation, input, actor) => {
     checkAccess(operation, actor)
     requireStorableText(input, operation.name)
@@ -68,6 +76,7 @@ export function createRunner(db: Database): RunOperation {
 
           if (operation.kind === 'write') {
             if (!entries.length) throw new Error(`${operation.name} changed something without calling ctx.audit()`)
+            nested?.check?.(entries)
             await writeAudit(tx, operation.name, actor, entries, found)
           }
           finished = true
@@ -76,19 +85,27 @@ export function createRunner(db: Database): RunOperation {
           // One snapshot for all of its queries, so a list and its details always fit together.
           ? { accessMode: 'read only', isolationLevel: 'repeatable read' }
           : { accessMode: 'read write' })
+        if (nested) {
+          afterCommit.forEach(work => nested.outer.afterCommit(work))
+          const undo = [...undoRun, ...undoPrepare]
+          undo.forEach(work => nested.outer.afterRollback(work))
+          return output
+        }
         // The change is saved, so the caller must not be told that later work failed.
         await runLater(afterCommit, `${operation.name} after commit`)
         return output
       }
       catch (error) {
         // The change may be saved. Files that nothing refers to are better than a change without its files.
-        if (finished && isCommitUnknown(error)) throw toOperationError(error, `${operation.name} at commit, outcome unknown`)
+        if (!nested && finished && isCommitUnknown(error)) throw toOperationError(error, `${operation.name} at commit, outcome unknown`)
         await runLater(undoRun, `${operation.name} after rollback`)
-        if (canRetry(error) && attempt < MAX_ATTEMPTS) {
+        if (!nested && canRetry(error) && attempt < MAX_ATTEMPTS) {
           await pauseBeforeRetry(attempt)
           continue
         }
         await runLater(undoPrepare, `${operation.name} after rollback`)
+        // The outer operation holds locks too, so only the whole of it can be tried again.
+        if (nested && canRetry(error)) throw error
         throw toOperationError(error, operation.name)
       }
     }

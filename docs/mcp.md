@@ -1,30 +1,79 @@
 # MCP
 
-The MCP endpoint lets a shop's staff connect their own agent. Hojreh does not include or require a model.
+The MCP endpoint, `/mcp`, lets a shop's staff connect their own agent. Hojreh does not include or require a model.
+To connect one, see [Connecting an agent](connecting.md).
 
 ## Access levels
 
 | Level | Behaviour | Examples |
 |---|---|---|
-| **Direct** | Applied at once, versioned, can be undone | Edit a product, stock, category order, suspend ordering |
-| **Approval** | Saved as a draft with a preview; a person approves in the panel | Publish a theme, bulk price changes, deletion, refunds, messages to many customers |
+| **Direct** | Applied at once and logged with the old values. Theme changes go to a draft first | Edit a product, stock, category order, suspend ordering |
+| **Approval** | Saved as a request that shows what would change; a person approves in the panel | Publish a theme, bulk price changes, deletion, refunds, messages to many customers |
 | **Never** | Not available through MCP | Payment keys and other secrets, staff accounts and roles, the audit log, SQL, code, approving a draft |
 
-Approval happens only in the panel, by a signed-in person. An agent cannot approve its own draft.
+Approval happens only in the panel, by a signed-in person whose role allows the change. An agent cannot
+approve its own request.
+
+## Requests for approval
+
+- The tool returns a reference such as `A-7KQ2MDXR`. The agent can read the request's status, and nothing else.
+- Asking runs only the operation's `review`, which says what would change, and undoes anything it did itself. The
+  operation runs when a person approves. The input is stored encrypted, and the values shown leave out secrets and
+  customers' data.
+- The page shows everything. Where a list or a text is cut short it says so, with a button for the rest.
+- Approving checks again the input, the permission of who decides, and that whoever asked still has access. It then
+  runs the operation once. If the target has changed since, nothing happens and the request becomes *stale*. If the
+  operation does something else than it showed, that is undone and the request *failed*.
+- A request expires after 7 days, and ends with its connection. A connection can have 20 waiting.
+
+## Sign-in and connections
+
+- **OAuth 2.1** with PKCE. A client is known by its published metadata document or by registering itself. The
+  consent page is in the panel; it marks the client's name as unverified and shows where access goes.
+- Return addresses must match exactly, except for the port of a program on the person's own computer.
+- Access tokens last an hour and work only at this shop's address. Refresh tokens last 60 days from their last use and
+  change each time. If an old one is used again, the whole connection ends.
+- The refresh token just replaced works for ten more seconds, so an agent that refreshes twice at once stays connected.
+  Somebody who stole that token could use those seconds too. Only one of the tokens given out then can go on: the next
+  use of another one ends the connection, so a theft is noticed one refresh later, not never.
+- **Personal tokens** are for clients without OAuth. They are shown once and last 30, 90 or 365 days.
+- Only hashes of codes and tokens are stored.
+- The endpoint keeps no session, so a restart or an upgrade does not disturb clients. After the shop's address
+  changes, everyone signs in again.
 
 ## Safety
 
-- Each connection belongs to a staff member and has scopes no wider than that person's role.
-- Access can be revoked in the panel, and calls are rate limited.
-- Every call is logged with who, which agent, and before/after values.
+- Each connection belongs to a staff member and has scopes no wider than that person's role, checked on every call.
+- Access can be ended in the panel, at once. Each connection may make 120 calls a minute.
+- Every change is logged with who, which agent, and before/after values. Reads are not logged.
 - Customer personal data needs its own scope, off by default.
-- Text written by customers, such as reviews and order notes, is marked as untrusted data in results.
-  Because that marking cannot stop prompt injection by itself, risky actions still need approval.
+- The server's instructions say that text written by customers, such as reviews and order notes, is untrusted data.
+  That cannot stop prompt injection by itself, so risky actions still need approval.
 
 ## Tool design
 
+- Tools are the operations a connection may use: `theme.set-header` is the tool `theme_set_header`.
+- `theme_discard_draft` puts the draft back to the live theme, and `theme_restore` brings back an older version.
 - Tools follow tasks ("feature this category on the homepage"), not database tables.
 - Lists are short and paged; details are fetched by reference.
 - Errors say what was wrong and what would be accepted.
 - Theme, section and driver schemas are readable, so an agent can discover the options.
-- A guided setup prompt takes a new install to a presentable shop.
+- A guided setup prompt, `setup_shop`, takes a new install to a presentable shop.
+
+## Theme previews
+
+`theme_preview` makes a link that shows the storefront with the current draft for 24 hours. Anyone with the link can
+see it. The link is not guessable, the pages are never cached or indexed, and the link ends with the connection that
+made it. Opening it moves the token from the address to a cookie, and Hojreh never logs it; a proxy in front may log
+the link itself. Because of the cookie, a page cache must be
+skipped when `hojreh-preview` is set.
+
+## Friction reports
+
+`report_friction` prepares an issue for this project: a search for similar issues first, then a title and a text. It
+sends nothing. The agent shows the text to its user, who decides whether to post it. Security problems are sent to
+private reporting instead.
+
+**Removing private details is best effort.** The tool removes what looks like an address, an email, a phone number or
+a key, and the names of the shop and of the connected person. It cannot recognize other names, and it can miss
+unusual forms. The issue tracker is public, so read the text before posting it.

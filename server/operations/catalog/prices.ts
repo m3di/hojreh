@@ -1,8 +1,8 @@
 import { inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { referenceField, toReference } from '../../../shared/references'
+import { parseReference, referenceField, toReference } from '../../../shared/references'
 import { productCategories, products, variants } from '../../db/schema'
-import type { OperationContext } from '../define'
+import type { ReviewContext } from '../define'
 import { defineOperation } from '../define'
 import { OperationError } from '../errors'
 import { CURRENCY, MAX_PRICE } from './inputs'
@@ -36,7 +36,7 @@ export function roundPrice(price: number, exact: number, roundTo: number): numbe
 }
 
 /** Works out every new price. With `lock`, nobody can change the prices until this change is saved. */
-async function computePrices(ctx: OperationContext, { products: listed, category, change, roundTo, crossOutOldPrice }: Input, lock: boolean) {
+async function computePrices(ctx: ReviewContext, { products: listed, category, change, roundTo, crossOutOldPrice }: Input, lock: boolean) {
   const chosen = category
     ? inArray(products.id, ctx.db.select({ id: productCategories.productId }).from(productCategories)
         .where(inArray(productCategories.categoryId, withDescendants((await loadTree(ctx)).require(category)).map(node => node.row.id))))
@@ -121,6 +121,22 @@ export const previewPrices = defineOperation({
   },
 })
 
+/** Only the products where a price moves. Rounding can leave some, or all, as they were. */
+function changed(everything: Computed): Computed {
+  const differs = ({ before, after }: Computed[number]['variants'][number]) =>
+    before.price !== after.price || before.compareAtPrice !== after.compareAtPrice
+  const all = everything.filter(product => product.variants.some(differs))
+  if (!all.length) {
+    throw new OperationError('invalid_input', 'No price would change. The change is smaller than the rounding: use a smaller roundTo.', { reason: 'nothing_changes' })
+  }
+  return all
+}
+
+const priceChanges = (all: Computed) => all.map(({ id, variants }) => {
+  const prices = (side: 'before' | 'after') => variants.map(variant => ({ ref: toReference('V', variant.id), ...variant[side] }))
+  return { target: toReference('P', id), before: { variants: prices('before') }, after: { variants: prices('after') } }
+})
+
 export const changePrices = defineOperation({
   name: 'catalog.change-prices',
   description: 'Raises or lowers the prices of many products at once, by percent or amount. Check it with catalog.preview-prices first. '
@@ -129,15 +145,25 @@ export const changePrices = defineOperation({
   input,
   permission: 'catalog.write',
   risk: 'approval',
+  review: async (ctx, change) => priceChanges(changed(await computePrices(ctx, change, true))),
+  async facts(ctx, { change }, changes) {
+    const prices = changes.flatMap(({ after }) => (after as ReturnType<typeof priceChanges>[number]['after']).variants.map(({ price }) => price))
+    const ids = changes.map(({ target }) => parseReference('P', target)!)
+    const rows = await ctx.db.select({ id: products.id, title: products.title }).from(products).where(inArray(products.id, ids))
+    return {
+      summary: [
+        { name: 'products', value: changes.length },
+        { name: 'variants', value: prices.length },
+        { name: 'change', value: change.value, kind: change.type === 'percent' ? 'percent' : 'money' },
+        { name: 'lowest', value: prices.reduce((a, b) => Math.min(a, b), Infinity), kind: 'money' },
+        { name: 'highest', value: prices.reduce((a, b) => Math.max(a, b), 0), kind: 'money' },
+      ],
+      titles: Object.fromEntries(rows.map(({ id, title }) => [toReference('P', id), title])),
+    }
+  },
   async run(ctx, change) {
     const everything = await computePrices(ctx, change, true)
-    const summary = summarize(everything)
-    const differs = ({ before, after }: Computed[number]['variants'][number]) =>
-      before.price !== after.price || before.compareAtPrice !== after.compareAtPrice
-    const all = everything.filter(product => product.variants.some(differs))
-    if (!all.length) {
-      throw new OperationError('invalid_input', 'No price would change. The change is smaller than the rounding: use a smaller roundTo.', { reason: 'nothing_changes' })
-    }
+    const all = changed(everything)
     const next = all.flatMap(product => product.variants.map(({ id, after }) => ({ id, price: after.price, compare_at: after.compareAtPrice })))
     await ctx.db.execute(sql`update variants set price = new.price, compare_at_price = new.compare_at
       from jsonb_to_recordset(${JSON.stringify(next)}::jsonb) as new (id int, price bigint, compare_at bigint)
@@ -145,11 +171,8 @@ export const changePrices = defineOperation({
     const ids = all.map(product => product.id)
     await ctx.db.update(products).set({ revision: sql`${products.revision} + 1`, updatedAt: ctx.now, priceFrom: lowestPrice })
       .where(inArray(products.id, ids))
-    for (const { id, variants } of all) {
-      const prices = (side: 'before' | 'after') => variants.map(variant => ({ ref: toReference('V', variant.id), ...variant[side] }))
-      ctx.audit({ target: toReference('P', id), before: { variants: prices('before') }, after: { variants: prices('after') } })
-    }
-    return summary
+    priceChanges(all).forEach(entry => ctx.audit(entry))
+    return summarize(everything)
   },
 })
 

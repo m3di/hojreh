@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { referenceField, toReference } from '../../../shared/references'
 import { mergeTranslated } from '../../../shared/translated'
 import { categories, productCategories } from '../../db/schema'
-import type { OperationContext } from '../define'
+import type { OperationContext, ReviewContext } from '../define'
 import { defineOperation } from '../define'
 import { OperationError } from '../errors'
 import { noInput } from '../inputs'
@@ -235,6 +235,25 @@ export const moveCategory = defineOperation({
   },
 })
 
+async function requireDeletable(ctx: ReviewContext, id: number): Promise<CategoryNode> {
+  await lockTree(ctx)
+  const node = (await loadTree(ctx)).require(id)
+  const ref = toReference('C', id)
+  if (node.children.length) {
+    const children = node.children.map(child => toReference('C', child.row.id))
+    throw new OperationError('conflict', `${ref} has subcategories: ${children.join(', ')}. Move or delete them first.`, {
+      reason: 'has_subcategories', children,
+    })
+  }
+  return node
+}
+
+async function productsIn(ctx: ReviewContext, id: number): Promise<string[]> {
+  const links = await ctx.db.select({ id: productCategories.productId }).from(productCategories)
+    .where(eq(productCategories.categoryId, id)).orderBy(productCategories.productId)
+  return links.map(link => toReference('P', link.id))
+}
+
 export const deleteCategory = defineOperation({
   name: 'catalog.delete-category',
   description: 'Deletes a category for good, with its address and redirects. Its products stay. Refused while it has subcategories. '
@@ -243,19 +262,19 @@ export const deleteCategory = defineOperation({
   input: z.strictObject({ category: referenceField('C') }),
   permission: 'catalog.write',
   risk: 'approval',
+  async facts(ctx, { category }) {
+    return { titles: { [toReference('C', category)]: (await loadTree(ctx)).require(category).row.name } }
+  },
+  async review(ctx, { category }) {
+    const node = await requireDeletable(ctx, category)
+    return [{ target: toReference('C', category), before: { ...categoryView(node.row), products: await productsIn(ctx, category) } }]
+  },
   async run(ctx, { category: id }) {
-    await lockTree(ctx)
-    const node = (await loadTree(ctx)).require(id)
+    const node = await requireDeletable(ctx, id)
     const ref = toReference('C', id)
-    if (node.children.length) {
-      const children = node.children.map(child => toReference('C', child.row.id))
-      throw new OperationError('conflict', `${ref} has subcategories: ${children.join(', ')}. Move or delete them first.`, {
-        reason: 'has_subcategories', children,
-      })
-    }
-    const removed = await ctx.db.delete(productCategories).where(eq(productCategories.categoryId, id)).returning({ id: productCategories.productId })
+    const products = await productsIn(ctx, id)
+    await ctx.db.delete(productCategories).where(eq(productCategories.categoryId, id))
     await ctx.db.delete(categories).where(eq(categories.id, id))
-    const products = removed.map(row => toReference('P', row.id))
     ctx.audit({ target: ref, before: { ...categoryView(node.row), products } })
     return { deleted: ref, productsRemovedFromIt: products.length }
   },

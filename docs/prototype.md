@@ -23,7 +23,8 @@ One runner checks permission, validates, opens the transaction, runs the handler
 before/after. The handler names what changed with `ctx.audit()`; a write that does not is rolled back. Reads use
 the same runner in a read-only transaction, without an audit row. Panel routes and MCP tools only call the
 runner. A `never` operation is not listed by MCP and is refused if called. An `approval` operation called over
-MCP is refused with `approval_required`; recording the request for the panel comes with the MCP work.
+MCP becomes a request that a person decides on in the panel ([MCP](mcp.md)); called by an agent in any other way, it
+is refused with `approval_required`.
 
 Storefront visitors are an actor too, and may run only operations whose permission is `public`.
 

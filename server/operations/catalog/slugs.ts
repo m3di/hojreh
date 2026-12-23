@@ -5,7 +5,7 @@ import { toReference } from '../../../shared/references'
 import { toSlug } from '../../../shared/search'
 import type { Translated } from '../../../shared/translated'
 import { slugs } from '../../db/schema'
-import type { OperationContext } from '../define'
+import type { OperationContext, ReviewContext } from '../define'
 import { OperationError } from '../errors'
 
 type Kind = 'category' | 'product'
@@ -94,7 +94,7 @@ export async function findSlug(ctx: OperationContext, kind: Kind, slug: string):
 }
 
 /** Old addresses that redirect to this product or category. */
-export async function oldSlugs(ctx: OperationContext, kind: Kind, id: number, current: Translated): Promise<string[]> {
+export async function oldSlugs(ctx: ReviewContext, kind: Kind, id: number, current: Translated): Promise<string[]> {
   const rows = await ctx.db.select({ slug: slugs.slug }).from(slugs)
     .where(and(eq(slugs.kind, kind), eq(ownerColumn(kind), id))).orderBy(slugs.createdAt, slugs.slug)
   return rows.map(row => row.slug).filter(slug => !Object.values(current).includes(slug))

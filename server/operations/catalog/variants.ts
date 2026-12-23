@@ -5,7 +5,7 @@ import { referenceField, toReference } from '../../../shared/references'
 import { mergeTranslated, translatedText } from '../../../shared/translated'
 import { products, variants } from '../../db/schema'
 import type { ProductOption } from '../../db/schema'
-import type { OperationContext } from '../define'
+import type { OperationContext, ReviewContext, ReviewFacts } from '../define'
 import { defineOperation } from '../define'
 import { OperationError } from '../errors'
 import { requireMedia } from '../media/view'
@@ -76,11 +76,11 @@ export function variantView(row: VariantRow) {
   }
 }
 
-export const variantsOf = (ctx: OperationContext, productId: number) =>
+export const variantsOf = (ctx: ReviewContext, productId: number) =>
   ctx.db.select().from(variants).where(eq(variants.productId, productId)).orderBy(asc(variants.position), asc(variants.id))
 
 /** Reads a product and keeps others from changing it or its variants until this change is saved. */
-export async function lockProduct(ctx: OperationContext, id: number): Promise<ProductRow> {
+export async function lockProduct(ctx: ReviewContext, id: number): Promise<ProductRow> {
   const [row] = await ctx.db.select().from(products).where(eq(products.id, id)).for('update')
   if (!row) throw productNotFound(id)
   return row
@@ -268,6 +268,26 @@ export const updateVariants = defineOperation({
   }),
 })
 
+/** For approving a deletion: what the product is called, and what is in stock now rather than when the agent asked. */
+export async function stockFacts(ctx: ReviewContext, product: number, variant?: number): Promise<ReviewFacts> {
+  const [row] = await ctx.db.select({ title: products.title }).from(products).where(eq(products.id, product))
+  if (!row) throw productNotFound(product)
+  const rows = (await variantsOf(ctx, product)).filter(({ id }) => variant === undefined || id === variant)
+  return {
+    summary: [{ name: 'stock', value: rows.reduce((sum, { stock }) => sum + stock, 0) }],
+    titles: { [toReference('P', product)]: row.title },
+  }
+}
+
+async function requireDeletable(ctx: ReviewContext, product: number, variant: number): Promise<VariantRow> {
+  const rows = await variantsOf(ctx, product)
+  const ref = toReference('V', variant)
+  const row = rows.find(row => row.id === variant)
+  if (!row) throw new OperationError('not_found', `${ref} is not a variant of ${toReference('P', product)}.`, { missing: [ref] })
+  if (rows.length === 1) throw new OperationError('conflict', `${ref} is the only variant of this product. Archive or delete the product instead.`)
+  return row
+}
+
 export const deleteVariant = defineOperation({
   name: 'catalog.delete-variant',
   description: 'Deletes a variant with its stock history for good. A product keeps at least one. To only stop selling it, '
@@ -276,13 +296,16 @@ export const deleteVariant = defineOperation({
   input: z.strictObject({ product: referenceField('P'), variant: referenceField('V') }),
   permission: 'catalog.write',
   risk: 'approval',
-  run: (ctx, { product, variant }) => changeVariants(ctx, product, undefined, async () => {
+  review: async (ctx, { product, variant }) => {
+    const { options } = await lockProduct(ctx, product)
+    await requireDeletable(ctx, product, variant)
     const rows = await variantsOf(ctx, product)
-    const ref = toReference('V', variant)
-    if (!rows.some(row => row.id === variant)) {
-      throw new OperationError('not_found', `${ref} is not a variant of ${toReference('P', product)}.`, { missing: [ref] })
-    }
-    if (rows.length === 1) throw new OperationError('conflict', `${ref} is the only variant of this product. Archive or delete the product instead.`)
+    return [{ target: toReference('P', product), before: state(options, rows), after: state(options, rows.filter(row => row.id !== variant)) }]
+  },
+  volatile: ['stock'],
+  facts: (ctx, { product, variant }) => stockFacts(ctx, product, variant),
+  run: (ctx, { product, variant }) => changeVariants(ctx, product, undefined, async () => {
+    await requireDeletable(ctx, product, variant)
     await ctx.db.delete(variants).where(eq(variants.id, variant))
     return undefined
   }),

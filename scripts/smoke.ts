@@ -8,12 +8,14 @@ import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client'
 import pg from 'pg'
+import { TestOAuthProvider } from '../tests/support/oauth-client.ts'
 import { startPostgres } from './postgres.ts'
 
 /**
  * Starts the built server on a new database and uses it over HTTP: setup, sign-in, a theme change and
- * its publication, then a restart. Run `npm run build` first.
+ * its publication, an agent that signs in and does the same with an approval, then a restart. Run `npm run build` first.
  */
 const entry = resolve(import.meta.dirname, '../.output/server/index.mjs')
 assert(existsSync(entry), 'Run `npm run build` first')
@@ -202,13 +204,85 @@ try {
     assert.deepEqual([file.status, file.headers.get('content-type')], [200, 'image/webp'])
   }
   step('processes uploaded images and loads the sample products')
+  const provider = new TestOAuthProvider()
+  const agentTransport = () => new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { authProvider: provider })
+  const signingIn = agentTransport()
+  await assert.rejects(new Client({ name: 'smoke', version: '1' }).connect(signingIn), UnauthorizedError)
+  const consent = provider.asked!.pathname + provider.asked!.search
+  assert.match((await page(consent)).location!, /^\/panel\/login\?next=/)
+  assert.match(mainText((await page(consent, { cookie })).html), /Test agent.*localhost:7777/)
+  const request = Object.fromEntries(provider.asked!.searchParams)
+  const asked = await (await fetch(`${origin}/api/panel/connect${provider.asked!.search}`, { headers: { cookie } })).json()
+  const scopes = asked.scopes.filter((item: { asked: boolean }) => item.asked).map((item: { scope: string }) => item.scope)
+  assert.equal((await post('/api/panel/connect', { request, scopes }, { origin: 'https://evil.example' })).status, 403)
+  const agreed = await post('/api/panel/connect', { request, scopes })
+  assert.equal(agreed.status, 200)
+  await signingIn.finishAuth(new URL(agreed.body.redirectTo).searchParams)
+  const agent = new Client({ name: 'smoke', version: '1' }, { versionNegotiation: { mode: 'auto' } })
+  await agent.connect(agentTransport())
+  const useTool = async (name: string, input: Record<string, unknown> = {}) => {
+    const result = await agent.callTool({ name, arguments: input })
+    return JSON.parse((result.content as { text: string }[])[0]!.text)
+  }
+  step('an agent signs in through OAuth, after a person agrees in the panel')
+
+  assert.deepEqual((await useTool('theme_set_header', { menuButton: 'before-brand', height: 'compact' })).header,
+    { height: 'compact', menuButton: 'before-brand', categories: 'menu', sticky: true })
+  await useTool('theme_add_section', { page: 'home', type: 'rich-text', settings: { heading: { en: 'Only in the draft' } } })
+  const { url: previewUrl } = await useTool('theme_preview', { language: 'en' })
+  const menuFirst = (html: string) => /<header[^>]*data-menu="before-brand"/.test(html)
+  const previewSecret = new URL(previewUrl).searchParams.get('preview')!
+  const link = await fetch(previewUrl, { redirect: 'manual' })
+  assert.deepEqual([link.status, link.headers.get('location')], [302, '/en'])
+  const previewCookie = link.headers.get('set-cookie')!.split(';')[0]!
+  const opened = await fetch(`${origin}/en`, { headers: { cookie: previewCookie } })
+  assert.equal(opened.headers.get('cache-control'), 'private, no-store')
+  assert.match(opened.headers.get('x-robots-tag')!, /noindex/)
+  const previewHtml = await opened.text()
+  assert(menuFirst(previewHtml), 'the preview has the menu button first')
+  assert.match(previewHtml, /Preview: this is the draft/)
+  assert.match(previewHtml, /Only in the draft/)
+  const browsing = (await page('/en', { cookie: previewCookie })).html
+  assert(menuFirst(browsing) && browsing.includes('Only in the draft'), 'the preview stays while browsing')
+  const live = (await page('/en')).html
+  assert(!menuFirst(live) && !live.includes('Only in the draft'), 'visitors do not see the draft')
+  assert.equal((await fetch(`${origin}/en?preview=wrong`)).status, 410)
+  for (const path of ['/en/nothing', '/media/none.png', '/api/nothing', '/robots.txt', '/panel/nothing', '//evil.example', '/%zz']) {
+    const headers = { accept: 'text/html', cookie: previewCookie }
+    const away = (await fetch(`${origin}${path}?a=1&preview=${previewSecret}`, { headers, redirect: 'manual' })).headers.get('location')
+    assert(!away || /^\/(?![/\\])/.test(away), `${path} leads to ${away}`)
+    await page(`${path}?preview=${previewSecret}x`)
+  }
+  assert(!log.includes(previewSecret), 'the preview token stays out of the log')
+  step('the agent changes the header in the draft, and only its preview link shows it')
+
+  const asking = await useTool('theme_publish')
+  assert.equal(asking.status, 'pending')
+  assert.equal((await useTool('approvals_approve', { reference: asking.reference })).error.code, 'not_available')
+  assert(!menuFirst((await page('/en')).html))
+  const approvalsPage = mainText((await page('/panel/approvals', { cookie })).html)
+  assert(approvalsPage.includes(asking.reference) && approvalsPage.includes('before-brand'), 'the panel shows what would change')
+  assert.equal((await operation('approvals.approve', { reference: asking.reference })).body.result.status, 'approved')
+  assert(menuFirst((await page('/en')).html), 'the approved header is live')
+  assert.equal((await useTool('approvals_get', { reference: asking.reference })).status, 'approved')
+  assert.match(mainText((await page('/panel/activity', { cookie })).html), /approvals\.approve/)
+  step('the header goes live after a person approves')
 
   await stop()
   await start()
+  assert((await useTool('theme_get_draft')).revision > 0, 'the agent goes on after a restart')
   assert.doesNotMatch(log, /applied|one-time token/)
   assert.match((await page('/en')).html, /--color-primary:#ffd400/)
   assert.equal((await operation('settings.get', {})).status, 200)
   step('restarts without migrating again, keeping the theme and the session')
+
+  const { connections } = (await operation('connections.list', {})).body.result
+  assert.match(mainText((await page('/panel/connections', { cookie })).html), /Test agent/)
+  assert.equal((await operation('connections.revoke', { reference: connections[0].reference })).status, 200)
+  await assert.rejects(useTool('theme_get_draft'))
+  assert.equal((await fetch(previewUrl)).status, 410)
+  for (const secret of [provider.saved!.access_token, provider.saved!.refresh_token!, agreed.body.redirectTo]) assert(!log.includes(secret))
+  step('ending the connection stops the agent and its preview at once')
 
   assert.equal((await post('/api/auth/logout', {})).status, 200)
   assert.equal((await operation('settings.get', {})).status, 401)

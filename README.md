@@ -33,6 +33,7 @@ The reasons are in [decision 0001](docs/decisions/0001-own-core.md).
 | [Features](docs/features.md) | Scope of 1.0, later, and not planned |
 | [Architecture](docs/architecture.md) | Structure, data rules, order flow |
 | [MCP](docs/mcp.md) | What agents can do, and the safety model |
+| [Connecting an agent](docs/connecting.md) | Claude, Claude Code and other agents |
 | [Theming](docs/theming.md) | Themes, palettes, dark mode, sections |
 | [Performance](docs/performance.md) | Budgets, loading and motion rules |
 | [Drivers](docs/drivers.md) | Payment, messaging and other integrations |

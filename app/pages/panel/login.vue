@@ -4,6 +4,7 @@ import type { MessageKey } from '~/utils/messages'
 definePageMeta({ layout: 'panel' })
 
 const { t } = useLanguage()
+const route = useRoute()
 const form = reactive({ email: '', password: '' })
 const busy = ref(false)
 const problem = ref<MessageKey | null>(null)
@@ -15,7 +16,9 @@ async function submit() {
   problem.value = null
   try {
     await $fetch('/api/auth/login', { method: 'POST', body: form })
-    await navigateTo('/panel')
+    // Only a page of the panel: anything else could send a person who just signed in to another site.
+    const next = route.query.next
+    await navigateTo(typeof next === 'string' && /^\/panel(?:[/?]|$)/.test(next) ? next : '/panel')
   }
   catch (error) {
     problem.value = failureMessage(error)

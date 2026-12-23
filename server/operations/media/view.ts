@@ -3,7 +3,7 @@ import { toReference } from '../../../shared/references'
 import type { Language } from '../../../shared/languages'
 import { pickTranslation } from '../../../shared/translated'
 import { media } from '../../db/schema'
-import type { OperationContext } from '../define'
+import type { OperationContext, ReviewContext } from '../define'
 import { OperationError } from '../errors'
 import { mediaStorage } from './storage'
 
@@ -107,7 +107,7 @@ export function publicMedia(all: Map<number, MediaRow>, language: Language, fall
  * Where an item is used, as references. Themes and settings name media inside their documents. Older theme
  * versions do not count, or a photo that must go could never be deleted; restoring one reports what is missing.
  */
-export async function mediaUsage(ctx: OperationContext, id: number): Promise<string[]> {
+export async function mediaUsage(ctx: ReviewContext, id: number): Promise<string[]> {
   const path = sql`'$.** ? (@ == $ref)'::jsonpath, ${JSON.stringify({ ref: toReference('M', id) })}::jsonb`
   const { rows } = await ctx.db.execute<{ used_by: string }>(sql`
     select 'P-' || product_id as used_by from product_media where media_id = ${id}

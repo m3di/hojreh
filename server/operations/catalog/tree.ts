@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { toReference } from '../../../shared/references'
 import { categories } from '../../db/schema'
-import type { OperationContext } from '../define'
+import type { ReviewContext } from '../define'
 import { OperationError } from '../errors'
 
 export const MAX_DEPTH = 3
@@ -29,12 +29,12 @@ export interface CategoryTree {
  * Makes other changes to categories wait until this one is saved. Whether a move is allowed depends on more
  * than one row (depth, cycles, order), so locking single rows is not enough. Readers do not wait.
  */
-export async function lockTree(ctx: OperationContext): Promise<void> {
+export async function lockTree(ctx: ReviewContext): Promise<void> {
   await ctx.db.execute(sql`lock table ${categories} in share row exclusive mode`)
 }
 
 /** All categories. A shop has dozens, rarely hundreds, so one query for all is the cheapest way to a tree. */
-export async function loadTree(ctx: OperationContext): Promise<CategoryTree> {
+export async function loadTree(ctx: ReviewContext): Promise<CategoryTree> {
   const rows = await ctx.db.select().from(categories).orderBy(categories.position, categories.id)
   const nodes = new Map<number, CategoryNode>(rows.map(row => [row.id, { row, parent: null, children: [], depth: 0, shown: false }]))
   const roots: CategoryNode[] = []

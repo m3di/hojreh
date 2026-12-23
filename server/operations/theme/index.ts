@@ -2,19 +2,21 @@ import { desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { readDocument } from '../../../shared/documents'
 import { generatePalette } from '../../../shared/theme/palette'
-import { themeDocument, themeJsonSchema } from '../../../shared/theme/schema'
+import { THEME_PARTS, themeDocument, themeJsonSchema } from '../../../shared/theme/schema'
 import type { Theme } from '../../../shared/theme/schema'
 import { toReference } from '../../../shared/references'
 import { themeDraft, themeVersions } from '../../db/schema'
-import type { OperationContext } from '../define'
+import type { ReviewContext } from '../define'
 import { defineOperation } from '../define'
 import { patchWith, readDocumentRow, writeDocumentRow } from '../document-row'
 import { OperationError } from '../errors'
 import { noInput, patchInput } from '../inputs'
-import { mediaNamedIn, missingMedia, requireMedia } from '../media/view'
+import { addSection, changeDraft, moveSection, removeSection, setHeader, updateSection } from './draft'
+import { createPreview } from './preview'
+import { mediaNamedIn, missingMedia } from '../media/view'
 
 /** The live theme: the highest published version, or the defaults (version 0) on a new shop. */
-export async function readPublishedTheme(ctx: OperationContext): Promise<{ version: number, theme: Theme }> {
+export async function readPublishedTheme(ctx: ReviewContext): Promise<{ version: number, theme: Theme }> {
   const [row] = await ctx.db.select().from(themeVersions).orderBy(desc(themeVersions.version)).limit(1)
   return { version: row?.version ?? 0, theme: readDocument(themeDocument, row?.doc) }
 }
@@ -26,12 +28,14 @@ function draftResult({ doc, revision }: { doc: Theme, revision: number }) {
 
 export const describeTheme = defineOperation({
   name: 'theme.describe',
-  description: 'The JSON schema of the theme document: every style, variant and section option.',
+  description: 'The JSON schema of the theme document: every style, variant and section option. Ask for one part to keep the answer short.',
   kind: 'read',
-  input: noInput,
+  input: z.strictObject({
+    part: z.enum(THEME_PARTS).optional().describe('style: colors, fonts, shapes. variants: header, footer, cards. sections: what a page can hold'),
+  }),
   permission: 'theme.read',
   risk: 'direct',
-  run: async () => ({ schema: themeJsonSchema() }),
+  run: async (_ctx, { part }) => ({ schema: themeJsonSchema(part) }),
 })
 
 export const getThemeDraft = defineOperation({
@@ -46,29 +50,35 @@ export const getThemeDraft = defineOperation({
 
 export const updateThemeDraft = defineOperation({
   name: 'theme.update-draft',
-  description: 'Changes the theme draft. Visitors see nothing until it is published.',
+  description: 'Changes any part of the theme draft, such as { style: { palette: { brand: "#1a6b5c" } } }. Visitors see nothing until it is published. For the header and for sections the smaller operations are easier.',
   kind: 'write',
+  destructive: false,
   input: patchInput,
   permission: 'theme.write',
   risk: 'direct',
   async run(ctx, { patch, expectedRevision }) {
-    let before: unknown
-    const saved = await writeDocumentRow(ctx, themeDraft, themeDocument, {
-      target: 'theme/draft', expectedRevision, next: (current) => {
-        before = current
-        return patchWith(patch)(current)
-      },
-    })
-    // Only what is new: a restored draft may name media that are gone, and must still be editable.
-    const known = new Set(mediaNamedIn(before))
-    await requireMedia(ctx, mediaNamedIn(saved.doc).filter(id => !known.has(id)))
-    return draftResult(saved)
+    return draftResult(await changeDraft(ctx, patchWith(patch), expectedRevision))
   },
 })
 
+/** The lock on the draft also makes version numbers safe: every publish takes it first. */
+async function planPublish(ctx: ReviewContext, { expectedRevision, note }: { expectedRevision?: number, note?: string }) {
+  const draft = await readDocumentRow(ctx, themeDraft, themeDocument, { lock: true })
+  if (expectedRevision !== undefined && expectedRevision !== draft.revision) {
+    throw new OperationError('conflict', 'The draft changed after it was reviewed', { expectedRevision, revision: draft.revision })
+  }
+  const live = await readPublishedTheme(ctx)
+  const version = live.version + 1
+  return {
+    version,
+    doc: draft.doc,
+    change: { target: 'theme/published', before: { version: live.version, theme: live.theme }, after: { version, note, theme: draft.doc } },
+  }
+}
+
 export const publishTheme = defineOperation({
   name: 'theme.publish',
-  description: 'Makes the theme draft live as a new version.',
+  description: 'Makes the theme draft live as a new version. Earlier versions stay and can be restored.',
   kind: 'write',
   input: z.strictObject({
     expectedRevision: z.int().min(0).optional().describe('The draft revision that was reviewed'),
@@ -76,24 +86,13 @@ export const publishTheme = defineOperation({
   }),
   permission: 'theme.publish',
   risk: 'approval',
-  async run(ctx, { expectedRevision, note }) {
-    // The lock on the draft also makes version numbers safe: every publish takes it first.
-    const draft = await readDocumentRow(ctx, themeDraft, themeDocument, { lock: true })
-    if (expectedRevision !== undefined && expectedRevision !== draft.revision) {
-      throw new OperationError('conflict', 'The draft changed after it was reviewed', {
-        expectedRevision, revision: draft.revision,
-      })
-    }
-    const live = await readPublishedTheme(ctx)
-    const version = live.version + 1
+  review: async (ctx, input) => [(await planPublish(ctx, input)).change],
+  async run(ctx, input) {
+    const { version, doc, change } = await planPublish(ctx, input)
     await ctx.db.insert(themeVersions).values({
-      version, doc: draft.doc, note, publishedAt: ctx.now, publishedBy: 'staffId' in ctx.actor ? ctx.actor.staffId : null,
+      version, doc, note: input.note, publishedAt: ctx.now, publishedBy: 'staffId' in ctx.actor ? ctx.actor.staffId : null,
     })
-    ctx.audit({
-      target: 'theme/published',
-      before: { version: live.version, theme: live.theme },
-      after: { version, theme: draft.doc },
-    })
+    ctx.audit(change)
     return { version }
   },
 })
@@ -129,6 +128,22 @@ export const restoreTheme = defineOperation({
   },
 })
 
+export const discardThemeDraft = defineOperation({
+  name: 'theme.discard-draft',
+  description: 'Throws away every unpublished theme change: the draft becomes the live theme again.',
+  kind: 'write',
+  input: z.strictObject({ expectedRevision: z.int().min(0).optional().describe('The draft revision to throw away') }),
+  permission: 'theme.write',
+  risk: 'direct',
+  async run(ctx, { expectedRevision }) {
+    // The lock keeps a publish from finishing between reading the live theme and replacing the draft.
+    await readDocumentRow(ctx, themeDraft, themeDocument, { lock: true })
+    const live = await readPublishedTheme(ctx)
+    return draftResult(await writeDocumentRow(ctx, themeDraft, themeDocument, { target: 'theme/draft', expectedRevision, next: () => live.theme }))
+  },
+})
+
 export const themeOperations = [
-  describeTheme, getThemeDraft, updateThemeDraft, publishTheme, listThemeVersions, restoreTheme,
+  describeTheme, getThemeDraft, updateThemeDraft, setHeader, addSection, updateSection, moveSection, removeSection,
+  createPreview, publishTheme, listThemeVersions, restoreTheme, discardThemeDraft,
 ] as const
