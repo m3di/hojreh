@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -81,3 +81,24 @@ export const localStorage = defineDriver({
     }
   },
 })
+
+/**
+ * Deletes what a crash left of uploads. Files from before `startedAt` cannot belong to this process, and a shop
+ * runs as one process.
+ */
+export async function removeUnfinishedFiles(uploadsDir: string, startedAt: Date): Promise<number> {
+  const entries = await readdir(uploadsDir, { recursive: true, withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return []
+    throw error
+  })
+  let removed = 0
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.tmp')) continue
+    const path = join(entry.parentPath, entry.name)
+    const found = await stat(path).catch(() => null)
+    if (!found || found.mtime >= startedAt) continue
+    await rm(path, { force: true })
+    removed++
+  }
+  return removed
+}

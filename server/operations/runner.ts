@@ -9,6 +9,11 @@ import { actorLabel, hasPermission, staffIdOf } from './actor'
 import type { Actor } from './actor'
 import type { AuditEntry, Operation } from './define'
 import { OperationError } from './errors'
+import { requireStorableText } from './storable'
+import { canRetry, isCommitUnknown, pauseBeforeRetry } from './transaction-outcome'
+
+/** How often a transaction is tried when it collides with others. */
+const MAX_ATTEMPTS = 5
 
 export type RunOperation = <Input extends z.ZodType, Output>(
   operation: Operation<string, Input, Output>,
@@ -20,6 +25,7 @@ export type RunOperation = <Input extends z.ZodType, Output>(
 export function createRunner(db: Database): RunOperation {
   return async (operation, input, actor) => {
     checkAccess(operation, actor)
+    requireStorableText(input, operation.name)
 
     const parsed = operation.input.safeParse(input ?? {})
     if (!parsed.success) {
@@ -29,42 +35,77 @@ export function createRunner(db: Database): RunOperation {
     const found = noPrivateValues()
     collectPrivate(operation.input, input, found)
     collectPrivate(operation.input, parsed.data, found)
-    const entries: AuditEntry[] = []
-    const afterCommit: (() => unknown)[] = []
-    let output
-    try {
-      output = await db.transaction(async (tx) => {
-        const result = await operation.run({
-          db: tx,
-          actor,
-          now: new Date(),
-          audit: entry => void entries.push(entry),
-          markSecret: value => void found.secrets.add(value),
-          markPersonal: value => leaves(value).forEach(leaf => found.personal.add(leaf)),
-          afterCommit: work => void afterCommit.push(work),
-        }, parsed.data)
+    const now = new Date()
+    const undoPrepare: Later = []
 
-        if (operation.kind === 'write') {
-          if (!entries.length) throw new Error(`${operation.name} changed something without calling ctx.audit()`)
-          await writeAudit(tx, operation.name, actor, entries, found)
-        }
-        return result
-      }, { accessMode: operation.kind === 'read' ? 'read only' : 'read write' })
+    let prepared: unknown
+    try {
+      prepared = await operation.prepare?.({ actor, now, afterRollback: work => void undoPrepare.push(work) }, parsed.data)
     }
     catch (error) {
+      await runLater(undoPrepare, `${operation.name} after rollback`)
       throw toOperationError(error, operation.name)
     }
 
-    for (const work of afterCommit) {
+    for (let attempt = 1; ; attempt++) {
+      // Every attempt starts clean. What `prepare` made is kept until the last one fails.
+      const entries: AuditEntry[] = []
+      const afterCommit: Later = []
+      const undoRun: Later = []
+      let finished = false
       try {
-        await work()
+        const output = await db.transaction(async (tx) => {
+          const result = await operation.run({
+            db: tx,
+            actor,
+            now,
+            audit: entry => void entries.push(entry),
+            markSecret: value => void found.secrets.add(value),
+            markPersonal: value => leaves(value).forEach(leaf => found.personal.add(leaf)),
+            afterCommit: work => void afterCommit.push(work),
+            afterRollback: work => void undoRun.push(work),
+          }, parsed.data, prepared as never)
+
+          if (operation.kind === 'write') {
+            if (!entries.length) throw new Error(`${operation.name} changed something without calling ctx.audit()`)
+            await writeAudit(tx, operation.name, actor, entries, found)
+          }
+          finished = true
+          return result
+        }, operation.kind === 'read'
+          // One snapshot for all of its queries, so a list and its details always fit together.
+          ? { accessMode: 'read only', isolationLevel: 'repeatable read' }
+          : { accessMode: 'read write' })
+        // The change is saved, so the caller must not be told that later work failed.
+        await runLater(afterCommit, `${operation.name} after commit`)
+        return output
       }
       catch (error) {
-        // The change is saved, so the caller must not be told that it failed.
-        toOperationError(error, `${operation.name} after commit`)
+        // The change may be saved. Files that nothing refers to are better than a change without its files.
+        if (finished && isCommitUnknown(error)) throw toOperationError(error, `${operation.name} at commit, outcome unknown`)
+        await runLater(undoRun, `${operation.name} after rollback`)
+        if (canRetry(error) && attempt < MAX_ATTEMPTS) {
+          await pauseBeforeRetry(attempt)
+          continue
+        }
+        await runLater(undoPrepare, `${operation.name} after rollback`)
+        throw toOperationError(error, operation.name)
       }
     }
-    return output
+  }
+}
+
+type Later = (() => unknown)[]
+
+/** Runs every piece of work, logging failures instead of throwing them. */
+async function runLater(list: Later, where: string) {
+  for (const work of list) {
+    try {
+      await work()
+    }
+    catch (error) {
+      toOperationError(error, where)
+    }
   }
 }
 

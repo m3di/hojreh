@@ -8,3 +8,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 - Design documents and roadmap
 - Foundation: operations with permissions and audit log, staff login and first-owner setup, Persian and
   English, theme draft and versions with a contrast-checked palette, driver registry, container image, CI
+- Catalog: categories, products with options and variants, recorded stock, permanent redirects, search, filters, bulk
+  prices and sample data
+- Media: uploads and imports from an address, with responsive images free of hidden data

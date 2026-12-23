@@ -11,6 +11,7 @@ import { hasPermission, VISITOR } from '../../server/operations/actor'
 import { defineOperation } from '../../server/operations/define'
 import { OperationError } from '../../server/operations/errors'
 import { createRegistry } from '../../server/operations/registry'
+import { createRunner } from '../../server/operations/runner'
 import type { RunOperation } from '../../server/operations/runner'
 import { EDITOR, mcpActor, OWNER, testDatabase } from '../support/database'
 
@@ -265,5 +266,120 @@ describe('after commit', () => {
     expect(await codeOf(run(later, { name: 'undone', fail: true, work: [work] }, OWNER))).toBe('conflict')
     expect(await exists('undone')).toBe(false)
     expect(work).not.toHaveBeenCalled()
+  })
+})
+
+describe('prepare', () => {
+  const steps: string[] = []
+  const prepared = defineOperation({
+    ...base,
+    name: 'test.prepared',
+    kind: 'write',
+    input: z.strictObject({ failAt: z.enum(['prepare', 'run', 'never']) }),
+    async prepare(ctx, { failAt }) {
+      steps.push('prepare')
+      ctx.afterRollback(() => { throw new Error('cannot clean') })
+      ctx.afterRollback(() => steps.push('clean'))
+      if (failAt === 'prepare') throw new OperationError('conflict', 'No')
+      return 'file'
+    },
+    async run(ctx, { failAt }, file) {
+      steps.push(`run with ${file}`)
+      ctx.audit({ target: 'prepared' })
+      if (failAt === 'run') throw new OperationError('conflict', 'No')
+      return file
+    },
+  })
+
+  it('runs before the transaction and only for callers who may, and is cleaned up after any failure', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await expect(run(prepared, { failAt: 'never' }, VISITOR)).rejects.toMatchObject({ code: 'unauthenticated' })
+    await expect(run(prepared, { failAt: 'maybe' }, OWNER)).rejects.toMatchObject({ code: 'invalid_input' })
+    expect(steps).toEqual([])
+    expect(await run(prepared, { failAt: 'never' }, OWNER)).toBe('file')
+    expect(steps.splice(0)).toEqual(['prepare', 'run with file'])
+    await expect(run(prepared, { failAt: 'prepare' }, OWNER)).rejects.toMatchObject({ code: 'conflict' })
+    expect(steps.splice(0)).toEqual(['prepare', 'clean'])
+    await expect(run(prepared, { failAt: 'run' }, OWNER)).rejects.toMatchObject({ code: 'conflict' })
+    expect(steps).toEqual(['prepare', 'run with file', 'clean'])
+    expect(log.mock.calls[0]![0]).toContain('test.prepared after rollback')
+  })
+})
+
+describe('collisions and lost connections', () => {
+  const failure = (code: string) => Object.assign(new Error('from the database'), { code, severity: 'ERROR' })
+
+  it('repeats only the transaction after a deadlock, with a clean slate', async () => {
+    const log: string[] = []
+    let failures = 2
+    const colliding = defineOperation({
+      ...base,
+      name: 'test.colliding',
+      kind: 'write',
+      async prepare(ctx) {
+        log.push('prepare')
+        ctx.afterRollback(() => log.push('undo prepare'))
+      },
+      async run(ctx, { name }) {
+        log.push('run')
+        ctx.afterRollback(() => log.push('undo run'))
+        ctx.afterCommit(() => log.push('after commit'))
+        ctx.audit({ target: `collision/${name}` })
+        await ctx.db.insert(secrets).values({ name, ciphertext: 'x' })
+        if (failures-- > 0) throw failure(failures ? '40P01' : '40001')
+        return name
+      },
+    })
+    expect(await run(colliding, { name: 'twice' }, OWNER)).toBe('twice')
+    expect(log.splice(0)).toEqual(['prepare', 'run', 'undo run', 'run', 'undo run', 'run', 'after commit'])
+    expect(await db.select().from(auditLog).where(eq(auditLog.target, 'collision/twice'))).toHaveLength(1)
+
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    failures = 100
+    expect(await codeOf(run(colliding, { name: 'always' }, OWNER))).toBe('internal')
+    expect(log.filter(item => item === 'run')).toHaveLength(5)
+    expect([log.filter(item => item === 'prepare').length, log.at(-1)]).toEqual([1, 'undo prepare'])
+    expect(await exists('always')).toBe(false)
+  })
+
+  it('keeps files when the connection is lost during COMMIT, and removes them when the server refused it', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const undo = vi.fn()
+    const storing = defineOperation({ ...base, name: 'test.storing', kind: 'write', async run(ctx, { name }) {
+      ctx.afterRollback(undo)
+      ctx.audit({ target: name })
+    } })
+    const failingCommit = (error: Error) => createRunner({
+      transaction: async (work: (tx: unknown) => Promise<unknown>) => {
+        await db.transaction(tx => work(tx) as never)
+        throw error
+      },
+    } as never)
+    for (const lost of [new Error('Connection terminated unexpectedly'), failure('57P01'), failure('40003')]) {
+      expect(await codeOf(failingCommit(lost)(storing, { name: 'lost' }, OWNER))).toBe('internal')
+    }
+    expect(undo).not.toHaveBeenCalled()
+    expect(log.mock.calls[0]![0]).toContain('outcome unknown')
+    expect(await codeOf(failingCommit(failure('23503'))(storing, { name: 'refused' }, OWNER))).toBe('internal')
+    expect(undo).toHaveBeenCalledOnce()
+  })
+
+  it('shows a read one state of the database from start to end', async () => {
+    const reading = defineOperation({ ...base, name: 'test.reading', kind: 'read', async run(ctx, { name }) {
+      const count = () => ctx.db.$count(secrets, eq(secrets.name, name))
+      const before = await count()
+      await db.insert(secrets).values({ name, ciphertext: 'x' })
+      return [before, await count()]
+    } })
+    expect(await run(reading, { name: 'appears' }, OWNER)).toEqual([0, 0])
+  })
+
+  it('refuses text that cannot be stored, wherever it is, without repeating it', async () => {
+    const nested = defineOperation({ ...base, name: 'test.nested', kind: 'read', input: z.strictObject({ list: z.array(z.record(z.string(), z.string())) }), run: async () => 'ok' })
+    for (const bad of ['a\0b', '\uD83D', 'x\uDE00']) {
+      await expect(run(nested, { list: [{ fa: 'fine' }, { en: bad }] }, OWNER)).rejects.toMatchObject({ code: 'invalid_input', details: { issues: [{ path: 'list.1.en' }] } })
+      await expect(run(nested, { list: [{ [bad]: 'x' }] }, OWNER)).rejects.toMatchObject({ code: 'invalid_input' })
+    }
+    expect(await run(nested, { list: [{ en: '😀 é\n' }] }, OWNER)).toBe('ok')
   })
 })

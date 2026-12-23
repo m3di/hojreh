@@ -12,6 +12,8 @@ export const ERROR_STATUS = {
   setup_closed: 410,
   rate_limited: 429,
   internal: 500,
+  /** The server lacks something, such as disk space. Its message says what whoever runs it should do. */
+  unavailable: 503,
 } as const
 
 export type ErrorCode = keyof typeof ERROR_STATUS

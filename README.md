@@ -36,6 +36,7 @@ The reasons are in [decision 0001](docs/decisions/0001-own-core.md).
 | [Theming](docs/theming.md) | Themes, palettes, dark mode, sections |
 | [Performance](docs/performance.md) | Budgets, loading and motion rules |
 | [Drivers](docs/drivers.md) | Payment, messaging and other integrations |
+| [Running a server](docs/deployment.md) | Machine, reverse proxy, limits |
 | [Languages](docs/languages.md) | Translation, RTL, numbers, dates, money |
 | [SEO](docs/seo.md) | Search, feeds and campaigns |
 

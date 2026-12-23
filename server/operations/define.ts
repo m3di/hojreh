@@ -36,9 +36,21 @@ export interface OperationContext {
    * also needs a stored state or a job in this transaction, from which it can be continued.
    */
   afterCommit(work: () => unknown): void
+  /**
+   * Runs `work` if the operation fails, once the transaction is rolled back: for removing files that were
+   * stored on the way. Its own failure is only logged, and like `afterCommit` it does not survive a crash. It
+   * does not run when the connection is lost during COMMIT, because the change may then be saved.
+   *
+   * After a deadlock `run` is called again, so it must not change anything outside the database without this.
+   */
+  afterRollback(work: () => unknown): void
 }
 
-export interface Operation<Name extends string = string, Input extends z.ZodType = z.ZodType, Output = unknown> {
+export type PrepareContext = Pick<OperationContext, 'actor' | 'now' | 'afterRollback'>
+
+export interface Operation<
+  Name extends string = string, Input extends z.ZodType = z.ZodType, Output = unknown, Prepared = unknown,
+> {
   /** `area.verb`, lowercase, stable once released. */
   name: Name
   /** One or two sentences for people and agents. */
@@ -47,14 +59,19 @@ export interface Operation<Name extends string = string, Input extends z.ZodType
   input: Input
   permission: Permission | 'public'
   risk: Risk
-  run(ctx: OperationContext, input: z.output<Input>): Promise<Output>
+  /**
+   * Slow work that needs no database, such as a download, done before the transaction opens so that it holds
+   * no connection. Permission and input are already checked. `run` gets the result.
+   */
+  prepare?(ctx: PrepareContext, input: z.output<Input>): Promise<Prepared>
+  run(ctx: OperationContext, input: z.output<Input>, prepared: Prepared): Promise<Output>
 }
 
 export type AnyOperation = Operation<string, z.ZodType, unknown>
 
-export function defineOperation<const Name extends string, Input extends z.ZodType, Output>(
-  operation: Operation<Name, Input, Output>,
-): Operation<Name, Input, Output> {
+export function defineOperation<const Name extends string, Input extends z.ZodType, Output, Prepared = undefined>(
+  operation: Operation<Name, Input, Output, Prepared>,
+): Operation<Name, Input, Output, Prepared> {
   if (!/^[a-z]+(?:-[a-z]+)*\.[a-z]+(?:-[a-z]+)*$/.test(operation.name)) throw new Error(`Bad operation name: ${operation.name}`)
   return operation
 }

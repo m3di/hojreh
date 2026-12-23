@@ -4,12 +4,14 @@ import { readDocument } from '../../../shared/documents'
 import { generatePalette } from '../../../shared/theme/palette'
 import { themeDocument, themeJsonSchema } from '../../../shared/theme/schema'
 import type { Theme } from '../../../shared/theme/schema'
+import { toReference } from '../../../shared/references'
 import { themeDraft, themeVersions } from '../../db/schema'
 import type { OperationContext } from '../define'
 import { defineOperation } from '../define'
 import { patchWith, readDocumentRow, writeDocumentRow } from '../document-row'
 import { OperationError } from '../errors'
 import { noInput, patchInput } from '../inputs'
+import { mediaNamedIn, missingMedia, requireMedia } from '../media/view'
 
 /** The live theme: the highest published version, or the defaults (version 0) on a new shop. */
 export async function readPublishedTheme(ctx: OperationContext): Promise<{ version: number, theme: Theme }> {
@@ -49,9 +51,19 @@ export const updateThemeDraft = defineOperation({
   input: patchInput,
   permission: 'theme.write',
   risk: 'direct',
-  run: async (ctx, { patch, expectedRevision }) => draftResult(await writeDocumentRow(ctx, themeDraft, themeDocument, {
-    target: 'theme/draft', expectedRevision, next: patchWith(patch),
-  })),
+  async run(ctx, { patch, expectedRevision }) {
+    let before: unknown
+    const saved = await writeDocumentRow(ctx, themeDraft, themeDocument, {
+      target: 'theme/draft', expectedRevision, next: (current) => {
+        before = current
+        return patchWith(patch)(current)
+      },
+    })
+    // Only what is new: a restored draft may name media that are gone, and must still be editable.
+    const known = new Set(mediaNamedIn(before))
+    await requireMedia(ctx, mediaNamedIn(saved.doc).filter(id => !known.has(id)))
+    return draftResult(saved)
+  },
 })
 
 export const publishTheme = defineOperation({
@@ -100,7 +112,8 @@ export const listThemeVersions = defineOperation({
 
 export const restoreTheme = defineOperation({
   name: 'theme.restore',
-  description: 'Copies a published version into the draft, replacing it. Publish to make it live again.',
+  description: 'Copies a published version into the draft, replacing it. Publish to make it live again. missingMedia lists '
+    + 'images and videos that it names but that were deleted since: replace them before publishing.',
   kind: 'write',
   input: z.strictObject({ version: z.int().min(1), expectedRevision: z.int().min(0).optional() }),
   permission: 'theme.write',
@@ -108,9 +121,11 @@ export const restoreTheme = defineOperation({
   async run(ctx, { version, expectedRevision }) {
     const [row] = await ctx.db.select().from(themeVersions).where(eq(themeVersions.version, version))
     if (!row) throw new OperationError('not_found', `There is no theme version ${version}`)
-    return draftResult(await writeDocumentRow(ctx, themeDraft, themeDocument, {
+    const saved = await writeDocumentRow(ctx, themeDraft, themeDocument, {
       target: 'theme/draft', expectedRevision, next: () => readDocument(themeDocument, row.doc),
-    }))
+    })
+    const missing = await missingMedia(ctx, mediaNamedIn(saved.doc))
+    return { ...draftResult(saved), missingMedia: missing.map(id => toReference('M', id)) }
   },
 })
 

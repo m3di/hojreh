@@ -45,7 +45,7 @@ Shared lists are split by area, so parallel work stays in separate files: `core`
 
 - **An operation:** `defineOperation` in its area, and add it to the area's list. The panel calls it with
   `useOperation()('area.verb', input)`; no route is needed. Mark secret inputs with `secretField()` and customers'
-  data with `personalField()`; use `ctx.markSecret()` and `ctx.markPersonal()` for values that are not in the input.
+  data with `personalField()`; name things with `referenceField('P')` and `toReference()`; use `ctx.markSecret()` and `ctx.markPersonal()` for values that are not in the input.
 - **A table or column:** a new file `server/db/migrations/YYYYMMDDHHMM_what.sql`, and the same in
   `schema/<area>.ts`. Never edit a migration that was released.
 - **A setting or theme option:** a key with a default. Renaming or removing one needs a new document version

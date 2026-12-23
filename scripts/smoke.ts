@@ -191,6 +191,18 @@ try {
   assert(!JSON.stringify(audit.body).includes(owner.password))
   step('a theme change shows only after publishing, and is in the audit log')
 
+  assert.equal((await operation('catalog.load-demo', {})).status, 200)
+  const [sample] = (await operation('catalog.list-products', {})).body.result.products
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  const upload = (headers: Record<string, string>) => fetch(`${origin}/api/panel/media?name=dot`, { method: 'POST', headers, body: png })
+  assert.equal((await upload({ cookie, origin: 'https://evil.example' })).status, 403)
+  const uploaded = await (await upload({ cookie, origin })).json() as { result: { files: { url: string }[] } }
+  for (const url of [uploaded.result.files[0]!.url, sample.image.files.at(-1).url]) {
+    const file = await fetch(origin + url)
+    assert.deepEqual([file.status, file.headers.get('content-type')], [200, 'image/webp'])
+  }
+  step('processes uploaded images and loads the sample products')
+
   await stop()
   await start()
   assert.doesNotMatch(log, /applied|one-time token/)

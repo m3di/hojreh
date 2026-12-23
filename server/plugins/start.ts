@@ -1,6 +1,8 @@
 import { announceSetup } from '../auth/services'
 import type { Migration } from '../db/migrate'
-import { startServices, stopServices } from '../runtime'
+import { removeUnfinishedFiles } from '../drivers/storage/local'
+import { requireImageSupport } from '../operations/media/sharp'
+import { getConfig, startServices, stopServices } from '../runtime'
 import { trackStartup } from '../startup'
 
 /** The SQL files are bundled with the server as Nitro assets (see `nuxt.config.ts`). */
@@ -15,9 +17,14 @@ async function bundledMigrations(): Promise<Migration[]> {
 }
 
 export default defineNitroPlugin((nitro) => {
+  const startedAt = new Date()
   const work = (async () => {
+    await requireImageSupport()
     await startServices(process.env, { dev: import.meta.dev, migrations: await bundledMigrations() })
     await announceSetup()
+    // Not worth stopping a shop for, and nothing waits for it.
+    void removeUnfinishedFiles(getConfig().uploadsDir, startedAt)
+      .catch((error: Error) => console.error(`[start] unfinished uploads were not removed: ${error.message}`))
   })()
   trackStartup(work)
   work.catch((error: Error) => {

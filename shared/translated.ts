@@ -10,6 +10,16 @@ export function translatedText(maxLength = 500) {
   return z.partialRecord(z.enum(LANGUAGE_CODES), z.string().trim().max(maxLength))
 }
 
+/** Schema for changing a translated field: only the languages that are sent change, and null removes one. */
+export function translatedPatch(maxLength = 500) {
+  return z.partialRecord(z.enum(LANGUAGE_CODES), z.string().trim().max(maxLength).nullable())
+}
+
+/** Applies a `translatedPatch`. Empty texts count as removed, so a missing translation is always absent. */
+export function mergeTranslated(current: Translated, patch: Partial<Record<Language, string | null>> = {}): Translated {
+  return Object.fromEntries(Object.entries({ ...current, ...patch }).filter(([, text]) => text)) as Translated
+}
+
 /** The text in `language`, or the shop's default language, or any language that has one. */
 export function pickTranslation(value: Translated, language: Language, fallback: Language): string {
   return value[language] || value[fallback] || Object.values(value).find(Boolean) || ''
