@@ -29,7 +29,8 @@ in the same change.
 | `server/operations/<area>/` | Operations. Each area exports a list that `server/operations/index.ts` joins |
 | `server/db/` | `migrations/*.sql` (source of truth), `schema/<area>.ts` (typed view), migration runner |
 | `server/drivers/<kind>/<id>/` | Drivers, listed in `registry.ts`; interfaces in `types.ts` |
-| `server/auth/`, `server/security/` | Sessions, setup, passwords; encryption, redaction, rate limits |
+| `server/auth/`, `server/security/` | Sessions, setup, passwords, OAuth, connections; encryption, redaction, rate limits |
+| `server/mcp/` | MCP endpoint, instructions, setup prompt, friction reports. Tools come from the operations |
 | `server/runtime.ts`, `server/http.ts` | Services of the running server; helpers for routes |
 | `server/api/`, `routes/`, `middleware/`, `plugins/` | Thin HTTP layer |
 | `shared/` | Code for server and browser: theme, palette, settings, money, digits, `permissions/<area>.ts` |
@@ -46,11 +47,15 @@ Shared lists are split by area, so parallel work stays in separate files: `core`
 - **An operation:** `defineOperation` in its area, and add it to the area's list. The panel calls it with
   `useOperation()('area.verb', input)`; no route is needed. Mark secret inputs with `secretField()` and customers'
   data with `personalField()`; use `ctx.markSecret()` and `ctx.markPersonal()` for values that are not in the input.
+  Every operation that is not `never` is also an MCP tool: write its description for an agent, and set
+  `destructive: false` on a write that loses nothing. An `approval` operation declares
+  `review()`, has a name in `pages/panel/approvals.vue` and a case in `tests/server/approval-contract.test.ts`.
 - **A table or column:** a new file `server/db/migrations/YYYYMMDDHHMM_what.sql`, and the same in
   `schema/<area>.ts`. Never edit a migration that was released.
 - **A setting or theme option:** a key with a default. Renaming or removing one needs a new document version
   and a step in `migrations` (`shared/documents.ts`).
-- **A permission:** in `shared/permissions/<area>.ts`, with the roles that have it besides the owner.
+- **A permission:** in `shared/permissions/<area>.ts`, with the roles that have it besides the owner, and its name
+  for the consent page as `panel.scope.<permission>`.
 - **A section:** a folder in `app/sections/`, listed in `areas/content.ts` or `areas/catalog.ts` and in the
   `.components.ts` file beside it.
 - **A panel page:** `app/pages/panel/…`, with a link in `app/navigation/<area>.ts`.

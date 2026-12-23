@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import type { Transaction } from '../db/client'
 import type { Permission } from '../../shared/permissions'
+import type { Translated } from '../../shared/translated'
 import type { Actor } from './actor'
 
 /** What an MCP connection may do: run it, only ask for approval, or not see it at all. */
@@ -38,6 +39,15 @@ export interface OperationContext {
   afterCommit(work: () => unknown): void
 }
 
+export type ReviewContext = Pick<OperationContext, 'db' | 'actor' | 'now' | 'markSecret' | 'markPersonal'>
+
+export interface ReviewFacts {
+  /** The request in a few numbers. `name` has a text in the panel: `panel.approvals.fact.<name>`. */
+  summary?: { name: string, value: string | number, kind?: 'money' | 'percent' }[]
+  /** What references are called, to show beside them. */
+  titles?: Record<string, Translated>
+}
+
 export interface Operation<Name extends string = string, Input extends z.ZodType = z.ZodType, Output = unknown> {
   /** `area.verb`, lowercase, stable once released. */
   name: Name
@@ -47,6 +57,24 @@ export interface Operation<Name extends string = string, Input extends z.ZodType
   input: Input
   permission: Permission | 'public'
   risk: Risk
+  /** Hint for agents. Set to false on a write that loses nothing, such as adding a row or editing a draft. */
+  destructive?: boolean
+  /**
+   * Required when `risk` is `approval`: what the operation would change, without changing anything. It runs when
+   * an agent asks, inside a savepoint that is rolled back, and again right before `run` when a person approves.
+   * - Take the same locks as `run`, first, so nothing can change between the two.
+   * - Throw what `run` would refuse, so that an impossible request is never stored.
+   * - Return exactly what `run` gives to `ctx.audit()`, and let it show every input that has an effect. Leave
+   *   out what differs each time, such as new ids or times. Anything else that `run` audits undoes the approval.
+   */
+  review?(ctx: ReviewContext, input: z.output<Input>): Promise<AuditEntry[]>
+  /**
+   * Names of fields in `review` that may change while a request waits, such as `stock`. They are shown, but a
+   * difference in them does not make the request stale.
+   */
+  volatile?: readonly string[]
+  /** More for the person who decides, read each time they look. It is only shown, never compared. */
+  facts?(ctx: ReviewContext, input: z.output<Input>, changes: AuditEntry[]): Promise<ReviewFacts>
   run(ctx: OperationContext, input: z.output<Input>): Promise<Output>
 }
 

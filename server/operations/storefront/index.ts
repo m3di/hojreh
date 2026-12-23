@@ -18,7 +18,7 @@ export const getShop = defineOperation({
   async run(ctx) {
     const { doc } = await readDocumentRow(ctx, settings, settingsDocument)
     const { version, theme } = await readPublishedTheme(ctx)
-    return { settings: doc, themeVersion: version, style: theme.style, variants: theme.variants }
+    return { settings: doc, themeVersion: version, style: theme.style, variants: theme.variants, preview: false }
   },
 })
 

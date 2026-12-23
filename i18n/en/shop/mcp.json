@@ -1,1 +1,5 @@
-{}
+{
+  "shop.preview.notice": "Preview: this is the draft. Visitors do not see it.",
+  "shop.preview.end": "End preview",
+  "shop.preview.expired": "This preview link has expired."
+}

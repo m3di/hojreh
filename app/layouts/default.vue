@@ -1,5 +1,10 @@
+<script setup lang="ts">
+const shop = useShop()
+</script>
+
 <template>
   <div class="shop">
+    <PreviewBanner v-if="shop.preview" />
     <ShopHeader />
     <main class="page">
       <slot />

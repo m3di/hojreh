@@ -19,6 +19,7 @@
     "postinstall": "nuxt prepare"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
     "drizzle-orm": "^0.45.4",
     "h3": "^1.15.11",
     "nuxt": "^4.7.1",
@@ -27,6 +28,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
     "@nuxt/eslint-config": "^1.17.0",
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",

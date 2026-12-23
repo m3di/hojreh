@@ -40,5 +40,5 @@ photos sit on a soft tile.
 
 ## Publishing
 
-Edits go to a draft with a preview link. Publishing creates a version, and any version can be
+Edits go to a draft with a [preview link](mcp.md#theme-previews). Publishing creates a version, and any version can be
 restored: it is copied to the draft, then published like any other change.

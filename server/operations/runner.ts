@@ -7,7 +7,7 @@ import { collectPrivate, leaves, noPrivateValues, redact } from '../security/red
 import type { PrivateValues } from '../security/redact'
 import { actorLabel, hasPermission, staffIdOf } from './actor'
 import type { Actor } from './actor'
-import type { AuditEntry, Operation } from './define'
+import type { AuditEntry, Operation, OperationContext } from './define'
 import { OperationError } from './errors'
 
 export type RunOperation = <Input extends z.ZodType, Output>(
@@ -16,8 +16,16 @@ export type RunOperation = <Input extends z.ZodType, Output>(
   actor: Actor,
 ) => Promise<Output>
 
+/** For an operation that runs inside another one. */
+export interface Nested {
+  /** The outer operation. Work for after the commit or a rollback waits for what happens to that one. */
+  outer: OperationContext
+  /** Sees what the operation changed, and undoes it by throwing. */
+  check?(entries: AuditEntry[]): void
+}
+
 /** The only way to run an operation: permission, validation, transaction, handler, audit. */
-export function createRunner(db: Database): RunOperation {
+export function createRunner(db: Database | Transaction, nested?: Nested): RunOperation {
   return async (operation, input, actor) => {
     checkAccess(operation, actor)
 
@@ -46,6 +54,7 @@ export function createRunner(db: Database): RunOperation {
 
         if (operation.kind === 'write') {
           if (!entries.length) throw new Error(`${operation.name} changed something without calling ctx.audit()`)
+          nested?.check?.(entries)
           await writeAudit(tx, operation.name, actor, entries, found)
         }
         return result
@@ -55,6 +64,10 @@ export function createRunner(db: Database): RunOperation {
       throw toOperationError(error, operation.name)
     }
 
+    if (nested) {
+      afterCommit.forEach(work => nested.outer.afterCommit(work))
+      return output
+    }
     for (const work of afterCommit) {
       try {
         await work()

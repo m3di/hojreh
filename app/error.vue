@@ -11,7 +11,7 @@ useHead({ htmlAttrs: { 'lang': language, 'dir': dir, 'data-mode': mode } })
 // Without shop data the failure came before anything was loaded, message files included.
 const ready = !!shop.value
 const home = isPanelPath(useRoute().path) ? '/panel' : `/${language.value}`
-const notFound = props.error.statusCode === 404
+const message = ({ 404: 'shop.error.notFound', 410: 'shop.preview.expired' } as const)[props.error.statusCode ?? 500] ?? 'shop.error.other'
 const back = () => clearError({ redirect: home })
 </script>
 
@@ -19,7 +19,7 @@ const back = () => clearError({ redirect: home })
   <main class="error-page">
     <h1><bdi>{{ error.statusCode }}</bdi></h1>
     <template v-if="ready">
-      <p>{{ t(notFound ? 'shop.error.notFound' : 'shop.error.other') }}</p>
+      <p>{{ t(message) }}</p>
       <button
         class="button"
         type="button"

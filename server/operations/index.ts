@@ -7,7 +7,7 @@ import { mediaOperations } from './media'
 import { mcpOperations } from './mcp'
 import { ordersOperations } from './orders'
 import { paymentsOperations } from './payments'
-import { createRegistry } from './registry'
+import { activateRegistry, createRegistry } from './registry'
 import { settingsOperations } from './settings'
 import { staffOperations } from './staff'
 import { storefrontOperations } from './storefront'
@@ -28,7 +28,7 @@ const all = [
   ...paymentsOperations,
 ] as const
 
-export const registry = createRegistry(all as unknown as AnyOperation[])
+export const registry = activateRegistry(createRegistry(all as unknown as AnyOperation[]))
 
 type Listed = typeof all[number]
 

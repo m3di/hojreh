@@ -7,7 +7,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
  * Paths called by other programs, which authenticate without cookies (MCP, OAuth tokens, provider
  * callbacks). Never list a path that reads the session cookie.
  */
-const COOKIELESS: string[] = []
+const COOKIELESS = ['/mcp', '/oauth/token', '/oauth/register', '/oauth/revoke']
 
 export default defineEventHandler((event) => {
   setResponseHeaders(event, {

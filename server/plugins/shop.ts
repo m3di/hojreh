@@ -1,9 +1,11 @@
+import { createError } from 'h3'
 import type { H3Event } from 'h3'
 import { DEFAULT_THEME_STYLE, themeCss } from '../../shared/theme/css'
 import type { ThemeStyle } from '../../shared/theme/schema'
 import { VISITOR } from '../operations/actor'
 import type { OperationOutput } from '../operations'
 import { getShop } from '../operations/storefront'
+import { endPreview, linkedPreview, openPreview, previewShop } from '../preview'
 import { getConfig, runOperation } from '../runtime'
 
 declare module 'h3' {
@@ -33,14 +35,25 @@ export default defineNitroPlugin((nitro) => {
       context.response = { statusCode: 405, headers: { 'allow': 'GET, HEAD', 'content-type': 'text/plain' }, body: 'Method not allowed' }
       return
     }
-    const data = await runOperation(getShop, {}, VISITOR)
     const path = event.path.split('?')[0]!
+    const isPanel = /^\/panel(?:\/|$)/.test(path)
+    const link = isPanel ? null : linkedPreview(event)
+    if (link) {
+      if (link === 'off') endPreview(event)
+      else if (!await openPreview(event, link)) throw createError({ statusCode: 410, statusMessage: 'Preview expired' })
+      // One leading slash only: browsers read `//name` and `/\\name` as an address on another site.
+      context.response = { statusCode: 302, headers: { location: event.path.replace(/^[/\\]+/, '/') }, body: '' }
+      return
+    }
+    const preview = isPanel ? null : await previewShop(event)
+    const data = preview ?? await runOperation(getShop, {}, VISITOR)
     if (path === '/') {
       context.response = { statusCode: 302, headers: { location: `/${data.settings.languages.default}` }, body: '' }
       return
     }
     // The panel keeps the default look, so no theme can make it unusable.
-    const css = /^\/panel(?:\/|$)/.test(path) ? panelCss ??= themeCss(DEFAULT_THEME_STYLE) : cssFor(data.themeVersion, data.style)
+    const shopCss = () => data.preview ? themeCss(data.style) : cssFor(data.themeVersion, data.style)
+    const css = isPanel ? panelCss ??= themeCss(DEFAULT_THEME_STYLE) : shopCss()
     event.context.shop = { data, css, origin: getConfig().url }
   })
 })

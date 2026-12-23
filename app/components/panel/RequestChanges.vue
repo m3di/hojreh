@@ -1,0 +1,109 @@
+<script setup lang="ts">
+import type { Translated } from '#shared/translated'
+import type { MessageKey } from '~/utils/messages'
+
+/** What a waiting request would change: its summary first, then every change, a page at a time. */
+interface Request {
+  reference: string
+  changes: { target: string, before?: unknown, after?: unknown }[]
+  changeCount: number
+  summary: { name: string, value: string | number, kind?: 'money' | 'percent' }[]
+  titles: Record<string, Translated>
+}
+const props = defineProps<{ request: Request }>()
+
+const { t, money, language } = useLanguage()
+const operation = useOperation()
+const { busy, problem, act } = useAction()
+
+const PAGE = 50
+const page = ref(0)
+const shown = shallowRef<Request>(props.request)
+watch(() => props.request, (request) => {
+  page.value = 0
+  shown.value = request
+})
+const pages = computed(() => Math.ceil(props.request.changeCount / PAGE))
+
+const open = (next: number) => act(async () => {
+  const result = await operation('approvals.get', { reference: props.request.reference, from: next * PAGE, limit: PAGE })
+  if (!('changes' in result)) return
+  shown.value = result
+  page.value = next
+})
+
+const FACTS = ['products', 'variants', 'change', 'lowest', 'highest', 'stock']
+const factName = (name: string) => FACTS.includes(name) ? t(`panel.approvals.fact.${name}` as MessageKey) : name
+function factValue({ value, kind }: Request['summary'][number]): string {
+  if (typeof value !== 'number') return value
+  if (kind === 'money') return money({ amount: value, currency: 'IRR' })
+  if (kind === 'percent') return new Intl.NumberFormat(language.value, { style: 'percent', maximumFractionDigits: 2, signDisplay: 'exceptZero' }).format(value / 100)
+  return new Intl.NumberFormat(language.value).format(value)
+}
+</script>
+
+<template>
+  <div>
+    <dl
+      v-if="request.summary.length"
+      class="summary"
+    >
+      <div
+        v-for="fact in request.summary"
+        :key="fact.name"
+      >
+        <dt>{{ factName(fact.name) }}</dt>
+        <dd><bdi>{{ factValue(fact) }}</bdi></dd>
+      </div>
+    </dl>
+    <nav
+      v-if="pages > 1"
+      class="pages"
+      :aria-label="t('panel.approvals.pages')"
+    >
+      <button
+        class="button button-quiet"
+        type="button"
+        :disabled="busy || page === 0"
+        @click="open(page - 1)"
+      >
+        {{ t('panel.approvals.pages.previous') }}
+      </button>
+      <label>
+        {{ t('panel.approvals.pages.at', { count: request.changeCount }) }}
+        <select
+          :value="page"
+          :disabled="busy"
+          @change="open(Number(($event.target as HTMLSelectElement).value))"
+        >
+          <option
+            v-for="number in pages"
+            :key="number"
+            :value="number - 1"
+          >{{ t('panel.approvals.pages.range', { from: (number - 1) * PAGE + 1, to: Math.min(number * PAGE, request.changeCount) }) }}</option>
+        </select>
+      </label>
+      <button
+        class="button button-quiet"
+        type="button"
+        :disabled="busy || page === pages - 1"
+        @click="open(page + 1)"
+      >
+        {{ t('panel.approvals.pages.next') }}
+      </button>
+    </nav>
+    <FormError :message="problem" />
+    <PanelChangeList
+      :changes="shown.changes"
+      :titles="shown.titles"
+    />
+  </div>
+</template>
+
+<style scoped>
+.summary { display: flex; flex-wrap: wrap; gap: 0.5rem calc(var(--space) * 2); margin-block: 0 var(--space); padding: var(--space); border-radius: var(--radius); background: var(--color-surface-sunken); }
+.summary dt { color: var(--color-text-muted); font-size: 0.875rem; }
+.summary dd { margin: 0; font-weight: 600; }
+.pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem var(--space); margin-block-end: var(--space); }
+select { min-block-size: 44px; padding-inline: 0.5rem; border: 1px solid var(--color-border-control); border-radius: var(--radius); background: var(--color-surface); color: inherit; font: inherit; }
+</style>

@@ -34,17 +34,19 @@ const style = z.strictObject({
   imageRatio: z.enum(['square', 'portrait', 'landscape']).default('square'),
 })
 
+export const headerOptions = z.strictObject({
+  height: z.enum(['compact', 'regular', 'tall']).default('regular'),
+  menuButton: z.enum(['before-brand', 'after-brand', 'end', 'none']).default('before-brand')
+    .describe('Where the button that opens the menu drawer sits'),
+  categories: z.enum(['menu', 'inline', 'strip']).default('menu')
+    .describe('menu: in the drawer only; inline: in the header row; strip: a row under the header'),
+  sticky: z.boolean().default(true),
+})
+
 const variants = z.strictObject({
-  header: z.strictObject({
-    height: z.enum(['compact', 'regular', 'tall']).default('regular'),
-    menuButton: z.enum(['before-brand', 'after-brand', 'end', 'none']).default('before-brand')
-      .describe('Where the button that opens the menu drawer sits'),
-    categories: z.enum(['menu', 'inline', 'strip']).default('menu')
-      .describe('menu: in the drawer only; inline: in the header row; strip: a row under the header'),
-    sticky: z.boolean().default(true),
-  }).refine(
+  header: headerOptions.refine(
     header => header.menuButton !== 'none' || header.categories !== 'menu',
-    'Categories shown in the menu need a menu button',
+    'Categories shown in the menu need a menu button: set menuButton to another place, or categories to inline or strip',
   ).prefault({}),
   footer: z.enum(['simple', 'columns']).default('simple'),
   productCard: z.enum(['plain', 'framed']).default('plain'),
@@ -88,7 +90,11 @@ export const themeDocument: DocumentDefinition<typeof themeSchema> = {
   migrations: {},
 }
 
+export const THEME_PARTS = ['style', 'variants', 'sections'] as const
+
+const partSchemas = { style, variants, sections: section }
+
 /** For MCP and generated forms. Describes what may be sent, so defaults are optional. */
-export function themeJsonSchema() {
-  return z.toJSONSchema(themeSchema, { io: 'input' })
+export function themeJsonSchema(part?: typeof THEME_PARTS[number]) {
+  return z.toJSONSchema(part ? partSchemas[part] : themeSchema, { io: 'input' })
 }

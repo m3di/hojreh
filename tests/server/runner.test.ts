@@ -105,7 +105,7 @@ describe('runner', () => {
 
 describe('permissions', () => {
   const never = defineOperation({ ...write, name: 'test.never', risk: 'never' })
-  const approval = defineOperation({ ...write, name: 'test.approval', risk: 'approval' })
+  const approval = defineOperation({ ...write, name: 'test.approval', risk: 'approval', review: async () => [] })
   const open = defineOperation({ ...base, name: 'test.open', kind: 'read', permission: 'public', run: async () => 'open' })
   const all = new Set(PERMISSIONS)
 
