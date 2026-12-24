@@ -64,18 +64,23 @@ export function createSlots({ total, perOwner, waiting, waitingPerOwner, maxWait
   }
 }
 
-/** Files being received or downloaded. They go to disk, so this bounds disk space and connections, not memory. */
-const transfers = createSlots({ total: 6, perOwner: 4, waiting: 30, waitingPerOwner: 20, maxWaitMs: 90_000 })
+/**
+ * Files being received or downloaded. They go to disk, so this bounds disk space and connections, not memory. Agents have
+ * places of their own: uploads of theirs that stand still must not keep people from using the panel.
+ */
+const places = () => createSlots({ total: 3, perOwner: 3, waiting: 20, waitingPerOwner: 20, maxWaitMs: 90_000 })
+const transfers = { people: places(), agents: places() }
 
-/** Uploads and imports together, by the staff member: a person and their agents share it. */
+/** Uploads and imports together: by the person, and by all agents of a person. */
 const perMinute = createRateLimiter({ limit: 120, windowMs: 60_000 })
 
 /** Runs an upload or import when it is its turn, before any of the file is read. */
 export async function withTransferSlot<Result>(actor: Actor, work: () => Promise<Result>): Promise<Result> {
   const owner = staffIdOf(actor) ?? actor.type
-  const wait = perMinute.hit(owner)
+  const group = actor.type === 'mcp' ? 'agents' : 'people'
+  const wait = perMinute.hit(`${group} ${owner}`)
   if (wait) throw busy(wait)
-  return transfers(owner, work)
+  return transfers[group](owner, work)
 }
 
 /**

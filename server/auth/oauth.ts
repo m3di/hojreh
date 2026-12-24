@@ -29,6 +29,8 @@ const MAX_CLIENTS = 1000
 const YOUNG_CLIENT = 60 * MINUTE
 /** Never more than this. Then the network with the most unused ones gives up its oldest, however young. */
 const MOST_CLIENTS = 5000
+/** Registrations that may wait for their turn. */
+const MAX_REGISTERING = 20
 
 /** Clients registered before `before` that no connection and no sign-in uses. */
 export const unusedClients = (db: Database | Transaction, before: Date) => and(
@@ -279,6 +281,19 @@ export function createOAuth(db: Database, options: { url: string, fetchDocument?
     return await tx.$count(oauthClients) < MOST_CLIENTS
   }
 
+  let registering = 0
+  let lastRegistration: Promise<unknown> = Promise.resolve()
+  /** Waits here and not in the database, where everyone who waits would hold a connection that the shop needs. */
+  async function inTurn<Result>(work: () => Promise<Result>): Promise<Result> {
+    if (registering >= MAX_REGISTERING) {
+      throw new OAuthError('temporarily_unavailable', 'Too many apps are registering at the moment. Try again shortly', 503)
+    }
+    registering++
+    const turn = lastRegistration.then(work)
+    lastRegistration = turn.catch(() => {})
+    return turn.finally(() => registering--)
+  }
+
   return {
     resource,
 
@@ -356,14 +371,14 @@ export function createOAuth(db: Database, options: { url: string, fetchDocument?
       }
       const id = newToken('client')
       const name = parsed.data.client_name || 'Unnamed app'
-      await db.transaction(async (tx) => {
-        // One at a time: two that make room at once would remove the same clients, and then both take the one free place.
+      await inTurn(() => db.transaction(async (tx) => {
+        // One at a time, also with a second process: two that make room at once would remove the same clients, and then both take the one free place.
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hojreh oauth clients'))`)
         if (!await makeRoom(tx, Date.now())) {
           throw new OAuthError('temporarily_unavailable', 'Too many apps are registered. Use a personal token', 503)
         }
         await tx.insert(oauthClients).values({ id, name, redirectUris, source })
-      })
+      }))
       return {
         client_id: id,
         client_id_issued_at: Math.floor(Date.now() / 1000),

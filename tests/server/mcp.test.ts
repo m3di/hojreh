@@ -392,6 +392,10 @@ describe('tokens', () => {
     await db.update(oauthClients).set({ createdAt: sql`now() - interval '50 minutes'` }).where(eq(oauthClients.id, 'young1'))
     expect(await Promise.all([1, 2, 3].map(() => register()))).toEqual(['ok', 'ok', 'ok'])
     expect(await register('flood')).toBe('ok')
+    // More than may wait are refused at once, and later ones are served again.
+    const many = await Promise.all(Array.from({ length: 30 }, () => register('flood')))
+    expect(many.filter(answer => answer === 'ok')).toHaveLength(20)
+    expect(await register()).toBe('ok')
     expect(await count('young')).toBe(1500)
     expect(await db.$count(oauthClients)).toBeLessThanOrEqual(5002)
     expect(await count('flood')).toBeLessThan(3498)

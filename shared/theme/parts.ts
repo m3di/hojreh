@@ -58,6 +58,7 @@ export const folds = (most: number) => z.array(z.strictObject({
 const outsideAddress = z.string().trim().max(500)
   .regex(/^https:\/\/[^\s"'<>\\@]+$/, 'Use only the https address, without quotes or HTML around it')
   .transform(value => value.replaceAll('&amp;', '&'))
+  .refine(isPlainAddress, PLAIN_ADDRESS)
 
 /** A seal such as eNAMAD's. Its code is taken apart into addresses: HTML and scripts are never stored or shown. */
 export const seals = z.array(z.strictObject({

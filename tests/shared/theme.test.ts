@@ -56,10 +56,16 @@ describe('theme schema', () => {
     expect(seal({ link, imageAddress: 'https://trustseal.enamad.ir/logo.aspx?id=1&Code=x' }).data?.variants.footerSeals[0]).toMatchObject({
       link: 'https://trustseal.enamad.ir/?id=1&Code=x', imageAddress: 'https://trustseal.enamad.ir/logo.aspx?id=1&Code=x', image: null,
     })
-    for (const bad of ['<a href="https://example.com">', 'http://example.com', 'javascript:alert(1)', '//example.com', 'https://example.com/" onload="x', 'https://a@example.com', '']) {
+    for (const bad of ['<a href="https://example.com">', 'http://example.com', 'javascript:alert(1)', '//example.com', 'https://example.com/" onload="x', 'https://a@example.com', 'https://[', 'https://%', 'https://a.example:99999/', 'https://example.com/\u202Egpj', '']) {
       expect(seal({ link: bad }).success, bad).toBe(false)
       expect(seal({ link, imageAddress: bad }).success, bad).toBe(false)
     }
+  })
+
+  it('refuses a link that is no whole address', () => {
+    const button = (link: string) => themeSchema.safeParse({ variants: { headerLinks: [{ label: { en: 'Out' }, link }] } }).success
+    expect(['https://[', 'https://%', 'https://a.example:99999/'].map(button)).toEqual([false, false, false])
+    expect(['https://example.com/a?b=1', '/products?max=7000000', 'C-3'].map(button)).toEqual([true, true, true])
   })
 
   it('refuses two sections with one id', () => {

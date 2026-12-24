@@ -63,7 +63,8 @@ customers find their order, is worth keeping among them.
 
 `footerSeals` holds up to four seals, such as eNAMAD's or that of a payment provider. Their code is never taken as HTML: a
 seal is a link and an image address, both https and validated, or an uploaded picture. A seal that only exists as a script
-cannot be used. These images are the only thing the shop loads from elsewhere, and only when they come near the screen.
+cannot be used. These images are the only thing the shop loads from elsewhere, and only when they come near the screen. Whoever
+serves them then sees the visitor's internet address; use an uploaded picture where that matters.
 
 eNAMAD looks at the referrer, so the link and the image carry `referrerpolicy="origin"` and the link is never `noreferrer`.
 Expect its image only on the domain that was registered. We could not reach official documentation for this; it follows what

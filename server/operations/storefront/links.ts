@@ -123,7 +123,8 @@ export async function publicVariants(ctx: OperationContext, variants: ThemeVaria
       footer: show(footerLinks),
       columns: footerColumns.map(column => ({ title: text(column.title), links: show(column.links) })).filter(column => column.links.length),
       seals: footerSeals.map(({ name, link, imageAddress, image }) => ({
-        name: text(name) || new URL(link).hostname,
+        // Never `new URL()`, which throws: this runs for every page, the panel too.
+        name: text(name) || (URL.parse(link)?.hostname ?? link),
         link,
         image: imageAddress ?? media.image(image ? parseReference('M', image) : null)?.sources[0]?.url ?? null,
       })),
