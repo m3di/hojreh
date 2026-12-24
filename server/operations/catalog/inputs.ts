@@ -12,7 +12,7 @@ export const CURRENCY = 'IRR'
 
 export const priceField = z.int().min(0).max(MAX_PRICE).describe('Whole rials (1 toman = 10 rials)')
 
-const LANGUAGE_NOTE = 'Per language, such as {"fa": "…", "en": "…"}. Only the languages you send change; null removes one'
+const LANGUAGE_NOTE = 'Per language; null removes one'
 
 /** Texts that products and categories share, as they are sent to create or change one. */
 export const textFields = {

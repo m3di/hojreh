@@ -5,7 +5,10 @@ import type { Basket } from '~/composables/useBasket'
 const props = defineProps<{ basket: Basket }>()
 const { t, language, money } = useLanguage()
 const { busy } = useBasket()
+const deliveryText = useDeliveryText()
 const prices = computed(() => props.basket.delivery.map(method => method.price).sort((a, b) => a.amount - b.amount))
+/** Some prices are the shop's and some the carrier's, so there is no lowest one to name. */
+const mixed = computed(() => prices.value.some(price => price.collect) && !prices.value.every(price => price.collect))
 /** The way of delivery that becomes free with the least more. */
 const nearly = computed(() => props.basket.delivery.filter(method => method.freeAfter).sort((a, b) => a.freeAfter!.amount - b.freeAfter!.amount)[0])
 const ready = computed(() => props.basket.count > 0 && !props.basket.changed && !props.basket.minimum && props.basket.ordering.open && !busy.value)
@@ -18,11 +21,11 @@ const ready = computed(() => props.basket.count > 0 && !props.basket.changed && 
       :discount="basket.discount"
       :stale="busy"
     >
-      <div v-if="prices.length">
+      <div v-if="prices.length && !mixed">
         <dt>{{ t('shop.basket.delivery') }}</dt>
         <dd>
           <template v-if="!prices[0]!.amount">
-            {{ t('shop.basket.delivery.free') }}
+            {{ deliveryText(prices[0]!) }}
           </template>
           <template v-else-if="prices.length > 1">
             {{ t('shop.basket.delivery.from', { price: money(prices[0]!) }) }}

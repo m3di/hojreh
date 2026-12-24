@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { deliveryMoney } from '../../../shared/delivery'
 import { maskPhone, normalizePhone } from '../../../shared/contact'
 import { LANGUAGE_CODES } from '../../../shared/languages'
 import { normalizeDigits } from '../../../shared/digits'
@@ -103,7 +104,7 @@ export const trackOrder = defineOperation({
       })),
       subtotal: money(order.subtotal),
       discount: order.discountCode === null ? null : { code: order.discountCode, amount: money(order.discount) },
-      delivery: { name: text(order.deliveryName), price: money(order.deliveryPrice) },
+      delivery: { name: text(order.deliveryName), price: deliveryMoney(order.deliveryPrice, order.deliveryCollect) },
       total: money(order.total),
       customer: { name: order.name, phone: maskPhone(order.phone), city: order.address.city, province: provinceName(order.address.country, order.address.province, language) },
       shipping: { carrier: order.carrier, trackingCode: order.trackingCode, trackingUrl: order.trackingUrl },

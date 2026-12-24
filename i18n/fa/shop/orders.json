@@ -25,6 +25,7 @@
   "shop.basket.discount": "تخفیف {code}",
   "shop.basket.delivery": "ارسال",
   "shop.basket.delivery.free": "رایگان",
+  "shop.basket.delivery.collect": "پس‌کرایه (هنگام تحویل)",
   "shop.basket.delivery.from": "از {price}",
   "shop.basket.delivery.freeAfter": "با {amount} خرید بیشتر، {name} رایگان می‌شود.",
   "shop.basket.total": "جمع کل",

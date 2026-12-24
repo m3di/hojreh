@@ -15,8 +15,9 @@ import { publicIssues, toOperationError } from '../operations/runner'
 import type { RunOperation } from '../operations/runner'
 import { getShop } from '../operations/storefront'
 import { createRateLimiter } from '../security/rate-limit'
+import { compactSchema, lightAnswer } from './compact'
 import { frictionInput, reportFriction } from './friction'
-import { INSTRUCTIONS, setupPrompt } from './instructions'
+import { instructions, setupPrompt } from './instructions'
 import { nameToolsIn, toolName, withToolNames } from './names'
 
 const MINUTE = 60 * 1000
@@ -25,7 +26,7 @@ const FRICTION = 'report_friction'
 const SETUP = 'setup_shop'
 
 const inputSchema = (schema: z.ZodType) =>
-  z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }) as Tool['inputSchema']
+  compactSchema(z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' })) as Tool['inputSchema']
 
 /** Operations never change while the server runs, and making a schema is slow. */
 const described = new WeakMap<AnyOperation, Tool>()
@@ -59,11 +60,11 @@ const FRICTION_TOOL: Tool = {
 const answer = (value: unknown): CallToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value ?? null) }] })
 
 const HINTS: Partial<Record<OperationError['code'], string>> = {
-  invalid_input: 'Each issue names a field and what it accepts. The tool\'s input schema has every option.',
+  invalid_input: 'Each issue names a field and what it accepts. The tool\'s input schema lists the fields; for settings of the theme and of sections, theme_describe does.',
   conflict: 'Something changed since you read it. Read it again, then repeat the change if it still makes sense.',
   forbidden: 'This connection or its person may not do this. More access needs a new sign-in with more scopes, or another role.',
   not_available: 'This is possible only for a person in the panel. Do not look for a way around it.',
-  rate_limited: 'Wait as long as retryAfterSeconds says, and make fewer calls.',
+  rate_limited: 'Wait for details.retryAfterSeconds, then send the same call again. Calls before that are refused too.',
   internal: `This is a fault in Hojreh, not in your input. If it happens again, prepare a report with ${FRICTION} and give this code.`,
 }
 
@@ -90,7 +91,7 @@ export function createMcpEndpoint({ db, run, oauth, url, version, callsPerMinute
 
   async function call(actor: McpActor, name: string, input: unknown): Promise<unknown> {
     const wait = calls.hit(actor.connectionId)
-    if (wait) throw new OperationError('rate_limited', 'Too many calls from this connection', { retryAfterSeconds: wait })
+    if (wait) throw new OperationError('rate_limited', `Too many calls: a connection may make ${callsPerMinute} in a minute. Wait ${wait} seconds, then go on`, { retryAfterSeconds: wait })
     if (name === FRICTION) {
       const parsed = frictionInput.safeParse(input)
       if (!parsed.success) throw new OperationError('invalid_input', 'Invalid input', { issues: publicIssues(parsed.error) })
@@ -104,7 +105,7 @@ export function createMcpEndpoint({ db, run, oauth, url, version, callsPerMinute
     }
     const operation = activeRegistry().all().find(item => item.permission !== 'public' && toolName(item.name) === name)
     if (!operation) throw new OperationError('not_found', `There is no tool ${name}. List the tools to see what exists`)
-    if (operation.risk !== 'approval') return run(operation, input, actor)
+    if (operation.risk !== 'approval') return lightAnswer(operation.name, await run(operation, input, actor))
     const request = await run(requestApproval, { operation: operation.name, input }, actor)
     return {
       ...request,
@@ -116,7 +117,7 @@ export function createMcpEndpoint({ db, run, oauth, url, version, callsPerMinute
     const operations = activeRegistry().forMcp(actor)
     const server = new Server({ name: 'hojreh', title: 'Hojreh', version }, {
       capabilities: { tools: {}, prompts: {} },
-      instructions: INSTRUCTIONS,
+      instructions: instructions(url),
     })
     server.setRequestHandler('tools/list', async () => ({ tools: [...operations.map(describeTool), FRICTION_TOOL] }))
     server.setRequestHandler('tools/call', async ({ params }) => {
@@ -141,7 +142,7 @@ export function createMcpEndpoint({ db, run, oauth, url, version, callsPerMinute
       if (language && !isLanguage(language)) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, `language must be ${LANGUAGE_CODES.join(' or ')}`)
       }
-      const text = setupPrompt(new Set(operations.map(item => toolName(item.name))), language)
+      const text = setupPrompt(new Set(operations.map(item => toolName(item.name))), url, language)
       return { messages: [{ role: 'user', content: { type: 'text', text } }] }
     })
     return server
@@ -155,8 +156,8 @@ export function createMcpEndpoint({ db, run, oauth, url, version, callsPerMinute
     onerror: error => console.warn(`[mcp] a request failed: ${error.name}${error.stack?.match(/\n\s+at .*/)?.[0] ?? ''}`),
   })
 
-  const refuse = (status: number, message: string, headers: Record<string, string> = {}) =>
-    Response.json({ jsonrpc: '2.0', id: null, error: { code: -32000, message } }, { status, headers: { 'cache-control': 'no-store', ...headers } })
+  const refuse = (status: number, message: string, headers: Record<string, string> = {}, data?: object) =>
+    Response.json({ jsonrpc: '2.0', id: null, error: { code: -32000, message, ...data && { data } } }, { status, headers: { 'cache-control': 'no-store', ...headers } })
 
   return async function serve(request: Request): Promise<Response> {
     // Agents are programs and send no Origin. A page on another site must not use the endpoint (DNS rebinding).
@@ -170,7 +171,7 @@ export function createMcpEndpoint({ db, run, oauth, url, version, callsPerMinute
       return refuse(401, token ? 'The access has expired or was ended. Sign in again' : 'Sign in first', { 'www-authenticate': challenge })
     }
     const wait = requests.hit(actor.connectionId)
-    if (wait) return refuse(429, 'Too many requests', { 'retry-after': String(wait) })
+    if (wait) return refuse(429, `Too many requests. Wait ${wait} seconds, then go on`, { 'retry-after': String(wait) }, { retryAfterSeconds: wait })
 
     const response = await handler.fetch(request, {
       authInfo: { token, clientId: actor.connectionId, scopes: [...actor.scopes], extra: { actor } },

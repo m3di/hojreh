@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { PROVINCES } from '../../../shared/regions'
-import { sellingDocument } from '../../../shared/selling'
+import { sellingDocument, sellingSchema } from '../../../shared/selling'
 import { products, selling } from '../../db/schema'
 import type { ReviewContext } from '../define'
 import { defineOperation } from '../define'
@@ -27,9 +27,10 @@ export const getSelling = defineOperation({
 export const updateSelling = defineOperation({
   name: 'selling.update',
   description: 'Changes how the shop sells. Applies at once. To pause ordering for the whole shop send '
-    + '{"ordering": {"open": false, "message": {"en": "Back on Saturday"}}}. The list of delivery methods is replaced whole.',
+    + '{"ordering": {"open": false, "message": {"en": "Back on Saturday"}}}. The list of delivery methods is replaced whole. '
+    + 'When the carrier collects its price at the door, use priceType "collect", never price 0.',
   kind: 'write',
-  input: patchInput,
+  input: patchInput(sellingSchema),
   permission: 'settings.write',
   risk: 'direct',
   run: (ctx, { patch, expectedRevision }) => writeDocumentRow(ctx, selling, sellingDocument, {
@@ -44,6 +45,7 @@ export const checkSelling = defineOperation({
   name: 'selling.check',
   description: 'Whether customers can order now, and if not, everything that is in the way: nothing-to-sell (no product on the shop), no-delivery (no active '
     + 'delivery method), no-payment (no way to pay is set up), only-test-payment (no order brings real money), paused (ordering is closed). '
+    + 'Ways to pay are set up by the owner at /panel/payment-methods, and by no tool: a person decides where the money goes. '
     + 'unreadable: payment methods whose secrets were stored with another HOJREH_SECRET_KEY. Only the owner can enter them again.',
   kind: 'read',
   input: noInput,

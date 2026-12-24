@@ -4,6 +4,7 @@ import type { Money } from '#shared/money'
 /** What an order costs, line by line. Leave out what is not known yet. */
 defineProps<{ subtotal: Money, discount?: { code: string, amount: Money } | null, delivery?: Money | null, total?: Money | null, stale?: boolean }>()
 const { t, money } = useLanguage()
+const deliveryText = useDeliveryText()
 </script>
 
 <template>
@@ -20,7 +21,7 @@ const { t, money } = useLanguage()
     </div>
     <div v-if="delivery">
       <dt>{{ t('shop.basket.delivery') }}</dt>
-      <dd>{{ delivery.amount ? money(delivery) : t('shop.basket.delivery.free') }}</dd>
+      <dd>{{ deliveryText(delivery) }}</dd>
     </div>
     <slot />
     <div

@@ -127,7 +127,7 @@ export const addSection = defineOperation({
     page: z.enum(PAGE_IDS),
     type: z.enum(sectionTypes.map(section => section.type) as [SectionInstance['type'], ...SectionInstance['type'][]]),
     id: sectionId.optional().describe('Made from the type when left out'),
-    settings: z.record(z.string(), z.unknown()).default({}),
+    settings: z.record(z.string(), z.unknown()).default({}).describe('What this type takes: theme.describe with part "sections"'),
     ...place,
   }).refine(input => placesNamed(input) <= 1, 'Send only one of to, before, after'),
   async run(ctx, { page, type, id, settings, ...where }) {
@@ -149,7 +149,7 @@ export const updateSection = defineOperation({
   input: z.strictObject({
     reference: reference.describe('Such as home/hero-1'),
     settings: z.record(z.string(), z.unknown()).optional()
-      .describe('JSON merge patch: send only what changes. Lists are replaced whole; null returns a setting to its default'),
+      .describe('JSON merge patch: send only what changes. Lists are replaced whole; null returns a setting to its default. theme.describe with part "sections" has them'),
     hidden: z.boolean().optional(),
     expectedRevision: z.int().min(0).optional()
       .describe('The draft\'s revision that you read. When given, the change is refused if the draft changed since. Lists are replaced whole, so send it when you change one'),

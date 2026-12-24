@@ -157,7 +157,7 @@ add the visitor's address to the end of `X-Forwarded-For`. When visitors reach t
 
 Images may have 25 MB and videos 200 MB. An upload may last an hour, but not stand still for more than three minutes.
 **Keep `preview` and `key` in the address, and payment returns, out of the proxy's log:** whoever reads them can open
-the draft or an order. The Caddy in `compose.yaml` does all of this. For nginx:
+the draft or an order, or send a file. The Caddy in `compose.yaml` does all of this. For nginx:
 
 ```nginx
 log_format hojreh '$remote_addr [$time_local] $request_method $status $body_bytes_sent';
@@ -173,7 +173,7 @@ server {
     # Agents get their answers as a stream.
     proxy_buffering off;
   }
-  location = /api/panel/media {
+  location ~ ^/api/(panel/media|upload)$ {
     proxy_pass http://127.0.0.1:3000;
     client_max_body_size 201m;
     client_body_timeout 180s;

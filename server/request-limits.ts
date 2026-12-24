@@ -1,6 +1,7 @@
 import type { IncomingMessage, Server } from 'node:http'
 
-export const UPLOAD_PATH = '/api/panel/media'
+/** For the panel, and for agents. The proxy in `compose.yaml` has a larger limit for both too. */
+const UPLOAD_PATHS = new Set(['/api/panel/media', '/api/upload'])
 
 /** 200 MB in this time needs about half a megabit per second. */
 const UPLOAD_MS = 60 * 60 * 1000
@@ -19,7 +20,7 @@ export function limitRequest(request: IncomingMessage): void {
     server.requestTimeout = UPLOAD_MS
   }
   const hasBody = 'transfer-encoding' in request.headers || Number(request.headers['content-length'] ?? 0) > 0
-  if (!hasBody || request.url?.split('?')[0] === UPLOAD_PATH) return
+  if (!hasBody || UPLOAD_PATHS.has(request.url?.split('?')[0] ?? '')) return
   const timer = setTimeout(() => request.complete || request.destroy(), OTHER_BODY_MS)
   request.once('close', () => clearTimeout(timer))
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { PRICE_TYPES } from '#shared/delivery'
 import { countryName } from '#shared/regions'
 import type { Province } from '#shared/regions'
 import type { DeliveryForm } from '~/forms/selling'
@@ -14,6 +15,7 @@ const { rials } = useOrderText()
 const change = (values: Partial<DeliveryForm>) => void (model.value = { ...model.value, ...values })
 const field = <Key extends keyof DeliveryForm>(key: Key) => computed({ get: () => model.value[key], set: value => change({ [key]: value } as Partial<DeliveryForm>) })
 const [name, description, price, freeOver, active] = [field('name'), field('description'), field('price'), field('freeOver'), field('active')]
+const priceType = computed({ get: () => model.value.priceType as string, set: value => change({ priceType: value as 'fixed' }) })
 const area = computed({ get: () => model.value.area as string, set: value => change({ area: value as 'all' }) })
 const flip = (id: string, on: boolean) => change({ provinces: on ? [...model.value.provinces, id] : model.value.provinces.filter(item => item !== id) })
 
@@ -25,7 +27,7 @@ const where = computed(() => model.value.area === 'some'
   ? listed(props.provinces.filter(({ id }) => model.value.provinces.includes(id)).slice(0, 3).map(item => item.name[language.value]))
   + (model.value.provinces.length > 3 ? '…' : '')
   : t(`panel.selling.area.${model.value.area}`))
-const cost = computed(() => model.value.price === null || Number.isNaN(model.value.price) ? '' : model.value.price ? rials(model.value.price) : t('panel.orders.free'))
+const cost = computed(() => model.value.priceType === 'collect' ? t('panel.orders.collect') : model.value.price === null || Number.isNaN(model.value.price) ? '' : model.value.price ? rials(model.value.price) : t('panel.orders.free'))
 </script>
 
 <template>
@@ -59,8 +61,14 @@ const cost = computed(() => model.value.price === null || Number.isNaN(model.val
         :problems="problems"
         :path="`${path}.description`"
       />
+      <PanelChoice
+        v-model="priceType"
+        :label="t('panel.selling.method.priceType')"
+        :options="PRICE_TYPES.map(value => ({ value, label: t(`panel.option.priceType.${value}`) }))"
+      />
       <div class="columns">
         <PanelField
+          v-if="model.priceType === 'fixed'"
           v-slot="{ field: bind }"
           :label="t('panel.selling.method.price')"
           :hint="t('panel.selling.method.price.hint')"

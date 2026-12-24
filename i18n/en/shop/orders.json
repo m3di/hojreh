@@ -25,6 +25,7 @@
   "shop.basket.discount": "Discount {code}",
   "shop.basket.delivery": "Delivery",
   "shop.basket.delivery.free": "Free",
+  "shop.basket.delivery.collect": "You pay the carrier on delivery",
   "shop.basket.delivery.from": "From {price}",
   "shop.basket.delivery.freeAfter": "{amount} more and {name} is free.",
   "shop.basket.total": "Total",

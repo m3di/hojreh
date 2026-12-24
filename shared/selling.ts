@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { PRICE_TYPES } from './delivery'
 import type { DocumentDefinition } from './documents'
 import { COUNTRY_CODE, PROVINCES } from './regions'
 import { translatedText } from './translated'
@@ -26,10 +27,15 @@ export const deliveryMethod = z.strictObject({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'Use lowercase English letters, digits and dashes').describe('Stable name such as "post"'),
   name: translatedText(80).refine(value => Object.values(value).some(Boolean), 'Needs a name in at least one language'),
   description: translatedText(200).default({}).describe('Such as "2 to 4 working days"'),
-  price: amount.describe('Whole rials'),
+  priceType: z.enum(PRICE_TYPES).default('fixed').describe('fixed: price is added to the order. collect: the carrier collects its own price from the customer at the door (پس‌کرایه). '
+    + 'Customers are told so, and it is never part of the total. Leave price out then. Never use price 0 for it: that says free'),
+  price: amount.nullable().default(null).describe('Whole rials. 0 is free'),
   freeOver: amount.nullable().default(null).describe('Free when the goods, after a discount, cost at least this many rials. Null for never'),
   regions: z.array(region).min(1).max(50).default([{ country: 'IR', provinces: [] }]),
   active: z.boolean().default(true),
+}).superRefine(({ priceType, price }, ctx) => {
+  if (priceType === 'fixed' && price === null) ctx.addIssue({ code: 'custom', path: ['price'], message: 'Needs a price in rials, or priceType "collect" when the carrier collects it at the door' })
+  if (priceType === 'collect' && price !== null) ctx.addIssue({ code: 'custom', path: ['price'], message: 'Leave the price out: the carrier collects it, and the shop does not add it up' })
 })
 
 export type DeliveryMethod = z.output<typeof deliveryMethod>

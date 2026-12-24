@@ -61,8 +61,28 @@ approve its own request.
 - Lists are short and paged; details are fetched by reference.
 - Errors say what was wrong and what would be accepted.
 - `system_get_version` tells the version, whether a newer one exists, and how the person with the server upgrades.
-- Theme, section and driver schemas are readable, so an agent can discover the options.
+- Theme, section and driver schemas are readable, so an agent can discover the options. A tool that takes a `patch` has the
+  schema of its document in its input, or says which tool has it.
+- What says nothing is left out of schemas and answers (`server/mcp/compact.ts`). Photos come with the address of their largest file
+  only; `media_get` lists them all.
+- A refused call over the limit says how many seconds to wait, in its text and as `retryAfterSeconds`.
+- Setting up ways to pay is no tool on purpose: a person decides where the money goes. The tools and the setup prompt give the
+  address of that panel page.
 - A guided setup prompt, `setup_shop`, takes a new install to a presentable shop.
+
+## Files from the agent's computer
+
+`media_request_upload` gives an address for each of up to 20 files. One plain request then stores the file, without a
+token: `curl -T photo.jpg "<address>"`. The answer has the reference, such as `M-12`, or says what is wrong.
+
+- An address works for an hour, stores one file, and ends with its connection. After a mistake, such as a wrong type, it can be
+  used again. Once used, it answers with the reference that the file got, for whoever lost the answer.
+- The file name decides between photo and video, and so the size limit. Everything else is as in the panel: the content is
+  checked, photos are made smaller, hidden data is removed, and the same limits count for a person and their agents together.
+- Details can be added to the address: `&alt.en=…`, `&poster=M-12`, and `&width=…&height=…` for WebM. A video needs a picture
+  of its own, which the agent makes and uploads first. A video without one still works, and the answer says what is missing.
+- Only a hash of the key is stored. Hojreh takes the key out of the address before anything can log it; a proxy in front may
+  log it, unless told otherwise (`docs/deployment.md`).
 
 ## Theme previews
 

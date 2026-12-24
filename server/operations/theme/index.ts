@@ -71,7 +71,7 @@ export const updateThemeDraft = defineOperation({
   description: 'Changes any part of the theme draft, such as { style: { palette: { brand: "#1a6b5c" } } }. Visitors see nothing until it is published. For the header and for sections the smaller operations are easier.',
   kind: 'write',
   destructive: false,
-  input: patchInput,
+  input: patchInput('theme.describe has the schema: its parts "style" and "variants" stand under these keys, and "sections" is what composition.home.sections can hold'),
   permission: 'theme.write',
   risk: 'direct',
   async run(ctx, { patch, expectedRevision }) {

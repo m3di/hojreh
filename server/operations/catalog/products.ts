@@ -345,6 +345,7 @@ export const listProducts = defineOperation({
         return {
           ref: toReference('P', row.id),
           title: row.title,
+          slug: row.slug,
           status: row.status,
           price: { from, to },
           stock,

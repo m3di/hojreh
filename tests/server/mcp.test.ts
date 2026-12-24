@@ -526,8 +526,13 @@ describe('what a connection may do', () => {
     serve = createMcpEndpoint({ db: database.db, run: database.run, oauth, url: URL_, version: '1', callsPerMinute: 3 })
     const [a, b] = [await withToken(), await withToken()]
     const codes = []
-    for (let index = 0; index < 4; index++) codes.push((await call(a.client, 'settings_get')).code)
+    const answers = []
+    for (let index = 0; index < 4; index++) answers.push(await call(a.client, 'settings_get'))
+    codes.push(...answers.map(answer => answer.code))
     expect(codes).toEqual([undefined, undefined, undefined, 'rate_limited'])
+    const { retryAfterSeconds } = answers.at(-1)!.details
+    expect(retryAfterSeconds).toBeGreaterThan(0)
+    expect(answers.at(-1)!.message).toContain(`3 in a minute. Wait ${retryAfterSeconds} seconds`)
     expect((await call(b.client, 'settings_get')).code).toBeUndefined()
   })
 

@@ -77,7 +77,7 @@ const sectionsField = z.array(z.strictObject({
   id: sectionId.optional().describe('Made from the type when left out'),
   type: z.enum(sectionTypes.map(section => section.type) as [string, ...string[]]),
   hidden: z.boolean().optional(),
-  settings: z.record(z.string(), z.unknown()).default({}),
+  settings: z.record(z.string(), z.unknown()).default({}).describe('What this type takes: theme.describe with part "sections"'),
 })).max(40).describe('The body, as all its sections in order. The title already stands above them. rich-text is for text, with a heading for '
   + 'each part; theme.describe with part "sections" lists every type and its settings')
 

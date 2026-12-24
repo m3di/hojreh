@@ -69,6 +69,8 @@ export const orders = pgTable('orders', {
   deliveryId: text('delivery_id').notNull(),
   deliveryName: jsonb('delivery_name').$type<Translated>().notNull(),
   deliveryPrice: amount('delivery_price').notNull(),
+  /** The carrier collects its price at the door, so it is not in the total. */
+  deliveryCollect: boolean('delivery_collect').notNull().default(false),
   total: amount('total').notNull(),
   paymentDriver: text('payment_driver').notNull(),
   paymentFlow: text('payment_flow').$type<PaymentFlow>().notNull(),

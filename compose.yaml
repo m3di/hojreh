@@ -98,7 +98,7 @@ configs:
             idle 5m
           }
         }
-        # Caddy logs no requests, but its errors name the address. Preview links, orders and returns from a payment have
+        # Caddy logs no requests, but its errors name the address. Preview links, orders, uploads and returns from a payment have
         # a secret in it.
         log {
           format filter {
@@ -109,11 +109,11 @@ configs:
         }
       }
       ${HOJREH_URL} {
-        @upload path /api/panel/media
+        @upload path /api/panel/media /api/upload
         request_body @upload {
           max_size 201MB
         }
-        @other not path /api/panel/media
+        @other not path /api/panel/media /api/upload
         request_body @other {
           max_size 5MB
         }

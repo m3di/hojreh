@@ -11,7 +11,7 @@ import { publicIssues } from '../runner'
 
 export const listDrivers = defineOperation({
   name: 'drivers.list',
-  description: 'Payment, messaging, shipping and storage drivers, their options, and which are ready. Secrets are never shown.',
+  description: 'Payment, messaging, shipping and storage drivers, their options, and which are ready. Secrets are never shown. The owner sets up ways to pay at /panel/payment-methods, and no tool does: a person decides where the money goes.',
   kind: 'read',
   input: noInput,
   permission: 'drivers.manage',
