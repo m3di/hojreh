@@ -40,6 +40,28 @@ describe('theme schema', () => {
     }
   })
 
+  it('reads a document from before the options for cards, footer and product pages, which then stay off', () => {
+    const now = themeSchema.parse({ variants: { mobileBar: 'tabs' } })
+    const { footerColumns, footerSeals, cardButton, newBadgeDays, productFacts, productBlocks, ...before } = now.variants
+    const { modeButton, phoneMenuButton, ...header } = before.header
+    expect(themeSchema.parse({ ...now, variants: { ...before, header } })).toEqual(now)
+    expect({ footerColumns, footerSeals, cardButton, newBadgeDays, productFacts, productBlocks, modeButton, phoneMenuButton }).toEqual({
+      footerColumns: [], footerSeals: [], cardButton: 'full', newBadgeDays: 0, productFacts: [], productBlocks: [], modeButton: false, phoneMenuButton: true,
+    })
+  })
+
+  it('takes a trust seal as addresses and never as code', () => {
+    const seal = (value: object) => themeSchema.safeParse({ variants: { footerSeals: [value] } })
+    const link = 'https://trustseal.enamad.ir/?id=1&amp;Code=x'
+    expect(seal({ link, imageAddress: 'https://trustseal.enamad.ir/logo.aspx?id=1&Code=x' }).data?.variants.footerSeals[0]).toMatchObject({
+      link: 'https://trustseal.enamad.ir/?id=1&Code=x', imageAddress: 'https://trustseal.enamad.ir/logo.aspx?id=1&Code=x', image: null,
+    })
+    for (const bad of ['<a href="https://example.com">', 'http://example.com', 'javascript:alert(1)', '//example.com', 'https://example.com/" onload="x', 'https://a@example.com', '']) {
+      expect(seal({ link: bad }).success, bad).toBe(false)
+      expect(seal({ link, imageAddress: bad }).success, bad).toBe(false)
+    }
+  })
+
   it('refuses two sections with one id', () => {
     const section = { id: 'about', type: 'rich-text', settings: {} }
     expect(themeSchema.safeParse({ composition: { home: { sections: [section, section] } } }).success).toBe(false)

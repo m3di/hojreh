@@ -20,10 +20,13 @@ export const listPresets = defineOperation({
   }),
 })
 
+/** What the shop has written itself. A look has nothing to say about it. */
+const CONTENT = ['footerText', 'headerLinks', 'footerLinks', 'footerColumns', 'footerSeals', 'productFacts', 'productBlocks'] as const
+
 export const applyPreset = defineOperation({
   name: 'theme.apply-preset',
   description: 'Replaces the style and variants of the theme draft with a ready-made look. Sections, their texts and the '
-    + 'footer text stay, and so do the links in the header and footer; a homepage without sections gets a few to start from. Then change single options as usual.',
+    + 'footer text stay, and so do links, seals and the texts of product pages; a homepage without sections gets a few to start from. Then change single options as usual.',
   kind: 'write',
   input: z.strictObject({
     preset: z.enum(PRESET_IDS),
@@ -40,7 +43,7 @@ export const applyPreset = defineOperation({
       return {
         ...current,
         style: keepColors ? { ...style, palette: current.style.palette } : style,
-        variants: { ...variants, footerText: current.variants.footerText, headerLinks: current.variants.headerLinks, footerLinks: current.variants.footerLinks },
+        variants: { ...variants, ...Object.fromEntries(CONTENT.map(name => [name, current.variants[name]])) },
         composition: addedSections ? { ...current.composition, home: { sections: home } } : current.composition,
       }
     }, expectedRevision)

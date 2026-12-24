@@ -85,6 +85,8 @@ export interface MenuItem {
   slug: string
   /** Address of a small picture. */
   thumb: string | null
+  /** What its crop keeps in view. */
+  focus?: PublicImage['focus']
   children: MenuItem[]
 }
 
@@ -100,11 +102,15 @@ export const getMenu = defineOperation({
     const reader = await readerFor(ctx, language)
     const roots = (await loadTree(ctx)).roots.filter(node => node.shown)
     const pictures = publicMedia(await loadMedia(ctx, roots.map(node => node.row.imageId)), language, reader.fallback)
-    const item = (node: CategoryNode): MenuItem => ({
-      ...crumb(reader)(node),
-      thumb: node.parent ? null : pictures.image(node.row.imageId)?.sources[0]?.url ?? null,
-      children: node.children.filter(child => child.shown).map(item),
-    })
+    const item = (node: CategoryNode): MenuItem => {
+      const image = node.parent ? null : pictures.image(node.row.imageId)
+      return {
+        ...crumb(reader)(node),
+        thumb: image?.sources[0]?.url ?? null,
+        ...image?.focus && { focus: image.focus },
+        children: node.children.filter(child => child.shown).map(item),
+      }
+    }
     return { categories: roots.map(item) }
   },
 })

@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { sections as definitions } from '../../../app/sections'
 import { categoryPath, productsPath } from '../../../shared/paths'
+import type { Money } from '../../../shared/money'
 import { parseReference } from '../../../shared/references'
 import { pickTranslation } from '../../../shared/translated'
 import type { Translated } from '../../../shared/translated'
@@ -66,6 +67,8 @@ const resolvers = {
 
   'trust-badges': async ({ items }: Settings<'trust-badges'>) => items.some(item => hasText(item.title, item.text)) ? {} : null,
 
+  'questions': async ({ questions }: Settings<'questions'>) => questions.some(item => hasText(item.title) && hasText(item.body)) ? {} : null,
+
   'video-strip': async (settings: Settings<'video-strip'>, page: Page) => {
     const cards = await cardsById(page.ctx, settings.videos.flatMap(({ product }) => idIn('P', product) ?? []), page.reader)
     const videos = settings.videos.flatMap(({ video, product, caption }) => {
@@ -86,6 +89,7 @@ const resolvers = {
       name: pickTranslation(row.name, page.reader.language, page.reader.fallback),
       slug: slugIn(row.slug, page.reader),
       image: pictures.image(row.imageId),
+      icon: row.imageId === null ? settings.icons.find(item => idIn('C', item.category) === row.id)?.icon ?? null : null,
     }))
     return tiles.length ? { tiles } : null
   },
@@ -118,16 +122,22 @@ const resolvers = {
     const choicesOf = (option: typeof product.options[number]) => option.values.flatMap(({ key, label, swatch }) => {
       const own = product.variants.filter(variant => variant.options[option.key] === key && variant.image)
       const variant = own.find(item => item.availability !== 'out') ?? own[0]
-      return variant ? [{ key, label, swatch, image: variant.image!, price: variant.price, compareAtPrice: variant.compareAtPrice, availability: variant.availability }] : []
+      return variant ? [{ key, label, swatch, image: variant.image!, price: variant.price as Money | null, compareAtPrice: variant.compareAtPrice, availability: variant.availability }] : []
     })
     const switches = product.options.filter(option => settings.option === null || option.key === settings.option)
       .map(option => ({ name: option.name, choices: choicesOf(option) }))
       .find(({ choices }) => new Set(choices.map(choice => choice.image.ref)).size > 1)
+    const looks = settings.looks.flatMap((look, index) => {
+      const photo = image(page.media(look.image))
+      const label = pickTranslation(look.label, page.reader.language, page.reader.fallback)
+      // They are no variants, so the price is that of the product.
+      return photo && label ? [{ key: `look-${index}`, label, swatch: look.color, image: photo, price: null, compareAtPrice: null, availability: product.availability }] : []
+    })
     return {
       product: { title: product.title, shortText: product.shortText, slug: product.slug, price: product.price, availability: product.availability },
-      image: product.media.map(image).find(Boolean) ?? null,
-      optionName: switches?.name ?? '',
-      choices: switches?.choices ?? [],
+      image: looks[0]?.image ?? product.media.map(image).find(Boolean) ?? null,
+      optionName: looks.length ? '' : switches?.name ?? '',
+      choices: looks.length > 1 ? looks : looks.length ? [] : switches?.choices ?? [],
     }
   },
 } satisfies { [Name in Type]: (settings: Settings<Name>, page: Page) => Promise<object | null> }

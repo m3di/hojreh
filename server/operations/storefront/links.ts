@@ -16,6 +16,7 @@ import { findSlug } from '../catalog/slugs'
 import { loadTree } from '../catalog/tree'
 import type { CategoryTree } from '../catalog/tree'
 import type { OperationContext } from '../define'
+import { loadMedia, publicMedia } from '../media/view'
 
 type Kind = 'product' | 'category' | 'page'
 const KINDS = { P: 'product', C: 'category', T: 'page' } as const
@@ -104,8 +105,9 @@ export interface ShopLink { label: string, href: string }
  * of the shop: the references and labels behind links to something unpublished must not leave the server.
  */
 export async function publicVariants(ctx: OperationContext, variants: ThemeVariants, languages: { enabled: Language[], default: Language }) {
-  const { headerLinks, footerLinks, ...shown } = variants
-  const all = [...headerLinks, ...footerLinks]
+  const { headerLinks, footerLinks, footerColumns, footerSeals, productFacts, productBlocks, ...shown } = variants
+  const all = [...headerLinks, ...footerLinks, ...footerColumns.flatMap(column => column.links)]
+  const pictures = await loadMedia(ctx, footerSeals.map(seal => seal.image ? parseReference('M', seal.image) : null))
   const look = await lookUpLinks(ctx, all.map(item => item.link))
   const inLanguage = (language: Language) => {
     const reader: Reader = { language, fallback: languages.default, enabled: languages.enabled }
@@ -114,8 +116,30 @@ export async function publicVariants(ctx: OperationContext, variants: ThemeVaria
       const text = pickTranslation(label, language, languages.default) || target?.name
       return target && text ? [{ label: text, href: target.href }] : []
     })
-    return { header: show(headerLinks), footer: show(footerLinks) }
+    const text = (value: Translated) => pickTranslation(value, language, languages.default)
+    const media = publicMedia(pictures, language, languages.default)
+    return {
+      header: show(headerLinks),
+      footer: show(footerLinks),
+      columns: footerColumns.map(column => ({ title: text(column.title), links: show(column.links) })).filter(column => column.links.length),
+      seals: footerSeals.map(({ name, link, imageAddress, image }) => ({
+        name: text(name) || new URL(link).hostname,
+        link,
+        image: imageAddress ?? media.image(image ? parseReference('M', image) : null)?.sources[0]?.url ?? null,
+      })),
+    }
   }
   const links = Object.fromEntries(languages.enabled.map(language => [language, inLanguage(language)]))
-  return { variants: shown, links: links as Partial<Record<Language, ReturnType<typeof inLanguage>>> }
+  /** Only product pages need these texts, so they ask for them: see `productNotes`. */
+  const hasNotes = productFacts.length + productBlocks.length > 0
+  return { variants: shown, hasNotes, links: links as Partial<Record<Language, ReturnType<typeof inLanguage>>> }
+}
+
+/** What the shop says on every product page, in one language. */
+export function productNotes({ productFacts, productBlocks }: ThemeVariants, { language, fallback }: Reader) {
+  const text = (value: Translated) => pickTranslation(value, language, fallback)
+  return {
+    facts: productFacts.map(({ icon, text: line }) => ({ icon, text: text(line) })).filter(item => item.text),
+    blocks: productBlocks.map(({ title, body }) => ({ title: text(title), body: text(body) })).filter(item => item.title && item.body),
+  }
 }

@@ -6,6 +6,9 @@ const shop = useShop()
 const { t, pick, language } = useLanguage()
 const menu = useMenu()
 const links = computed(() => shop.value.links[language.value]?.footer ?? [])
+/** The shop's own columns stand in place of ours. */
+const own = computed(() => shop.value.links[language.value]?.columns ?? [])
+const seals = computed(() => shop.value.links[language.value]?.seals ?? [])
 const about = computed(() => pick(shop.value.variants.footerText) || pick(shop.value.settings.description))
 const contact = computed(() => shop.value.settings.contact)
 const address = computed(() => pick(contact.value.address))
@@ -46,7 +49,7 @@ const columns = computed(() => shop.value.variants.footer === 'columns')
         </p>
       </address>
       <nav
-        v-if="columns && menu.length"
+        v-if="columns && menu.length && !own.length"
         :aria-labelledby="'footer-categories'"
       >
         <h2 id="footer-categories">
@@ -60,7 +63,10 @@ const columns = computed(() => shop.value.variants.footer === 'columns')
           {{ item.name }}
         </ShopLink>
       </nav>
-      <nav :aria-labelledby="columns ? 'footer-shop' : undefined">
+      <nav
+        v-if="!own.length"
+        :aria-labelledby="columns ? 'footer-shop' : undefined"
+      >
         <h2
           v-if="columns"
           id="footer-shop"
@@ -71,6 +77,20 @@ const columns = computed(() => shop.value.variants.footer === 'columns')
         <NuxtLink :to="productsPath(language)">{{ t('shop.products.all') }}</NuxtLink>
         <NuxtLink :to="searchPath(language)">{{ t('shop.search') }}</NuxtLink>
         <NuxtLink :to="findOrderPath(language)">{{ t('shop.order.track') }}</NuxtLink>
+      </nav>
+      <nav
+        v-for="(column, place) in own"
+        :key="`own-${place}`"
+        :aria-label="column.title || t('shop.links')"
+      >
+        <h2 v-if="columns && column.title">
+          {{ column.title }}
+        </h2>
+        <NuxtLink
+          v-for="(item, index) in column.links"
+          :key="index"
+          :to="item.href"
+        >{{ item.label }}</NuxtLink>
       </nav>
       <nav
         v-if="links.length"
@@ -89,13 +109,17 @@ const columns = computed(() => shop.value.variants.footer === 'columns')
           :to="item.href"
         >{{ item.label }}</NuxtLink>
       </nav>
+      <LazyTrustSeals
+        v-if="seals.length"
+        :seals="seals"
+      />
       <ShopPreferences />
     </div>
   </footer>
 </template>
 
 <style scoped>
-.footer { margin-block-start: var(--section-gap); padding-block: calc(var(--space) * 2.5); }
+.footer { margin-block-start: var(--section-gap); padding-block: calc(var(--space) * 2.5) calc(var(--space) * 2.5 + var(--room, 0px)); }
 .name { font-family: var(--font-heading); font-size: 1.3rem; }
 .about p { margin-block: 0.25rem 0; max-inline-size: 40ch; white-space: pre-line; }
 /* Long texts from the settings must not widen the page. */
@@ -105,6 +129,7 @@ const columns = computed(() => shop.value.variants.footer === 'columns')
 .contact a:hover, nav a:hover { text-decoration: underline; }
 
 .footer[data-variant='simple'] .parts { display: grid; justify-items: center; gap: 0.5rem; text-align: center; }
+.footer[data-variant='simple'] :deep(.seals) { justify-content: center; margin-block: 0.5rem; }
 .footer[data-variant='simple'] nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1.25rem; }
 
 .footer[data-variant='columns'] .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: calc(var(--space) * 2) var(--space); }
@@ -113,6 +138,6 @@ const columns = computed(() => shop.value.variants.footer === 'columns')
 .footer[data-variant='columns'] h2 { margin-block-end: 0.25rem; font-size: 1.05rem; }
 .footer[data-variant='columns'] .preferences { align-content: start; }
 @media (max-width: 47.99rem) {
-  .footer[data-variant='columns'] .about, .footer[data-variant='columns'] .preferences { grid-column: 1 / -1; }
+  .footer[data-variant='columns'] :deep(.seals), .footer[data-variant='columns'] .about, .footer[data-variant='columns'] .preferences { grid-column: 1 / -1; }
 }
 </style>

@@ -19,6 +19,13 @@ const src = computed(() => (props.image.sources.find(source => source.width >= 6
 
 const element = useTemplateRef('element')
 const loaded = ref(false)
+const style = computed(() => {
+  const { placeholder, focus } = props.image
+  return {
+    ...placeholder && !loaded.value && { backgroundImage: `url(${placeholder})` },
+    ...focus && { objectPosition: focusPosition(focus), backgroundPosition: focusPosition(focus) },
+  }
+})
 onMounted(() => { if (element.value?.complete) loaded.value = true })
 watch(() => props.image.ref, () => { loaded.value = false })
 </script>
@@ -37,7 +44,7 @@ watch(() => props.image.ref, () => { loaded.value = false })
     :loading="eager ? 'eager' : 'lazy'"
     :fetchpriority="eager ? 'high' : undefined"
     decoding="async"
-    :style="image.placeholder && !loaded ? { backgroundImage: `url(${image.placeholder})` } : undefined"
+    :style="style"
     @load="loaded = true"
   >
 </template>

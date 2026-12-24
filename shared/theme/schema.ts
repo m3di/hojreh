@@ -1,13 +1,9 @@
 import { z } from 'zod'
 import { sections } from '../../app/sections'
 import { translatedText } from '../translated'
-import { links } from './parts'
+import { BADGE_ICONS, folds, hexColor, links, seals } from './parts'
 import { COLOR_ROLES } from './palette'
 import type { DocumentDefinition } from '../documents'
-
-const hexColor = z.string()
-  .regex(/^#[0-9a-f]{6}$/i, 'Use a six-digit hex color such as #1a6b5c')
-  .transform(value => value.toLowerCase())
 
 const roleOverrides = z.partialRecord(z.enum(COLOR_ROLES), hexColor)
 
@@ -51,6 +47,9 @@ export const headerOptions = z.strictObject({
   menuLabel: z.boolean().default(false).describe('Write the word Categories beside the icon of the menu button. Phones show only the icon'),
   categories: z.enum(['menu', 'inline', 'strip']).default('menu')
     .describe('menu: in the drawer only; inline: in the header row; strip: a row under the header'),
+  phoneMenuButton: z.boolean().default(true)
+    .describe('false hides the menu button on phones while mobileBar is tabs, whose Categories opens the same menu'),
+  modeButton: z.boolean().default(false).describe('A button that switches between light and dark. Only while style.mode is system'),
   sticky: z.boolean().default(true).describe('Whether the header stays visible while scrolling'),
 })
 
@@ -64,12 +63,26 @@ const variants = z.strictObject({
   footerText: translatedText(400).default({}).describe('A sentence or two about the shop under its name in the footer'),
   headerLinks: links(8).describe('Links in the header after the categories, in this order. On phones they stand in the menu, or in the row of categories'),
   footerLinks: links(16).describe('Links in the footer, in this order, such as About, Contact, Shipping and Returns'),
+  footerColumns: z.array(z.strictObject({
+    title: translatedText(60).default({}).describe('Heading of the column, per language'),
+    links: links(10),
+  })).max(4).default([]).describe('Your own columns of links in the footer, in place of its categories and shop pages. Empty keeps those'),
+  footerSeals: seals,
   mobileBar: z.enum(['none', 'tabs']).default('none')
     .describe('tabs: on phones, a bar fixed to the bottom with home, categories, search and all products'),
   productCard: z.enum(['plain', 'framed']).default('plain')
     .describe('plain: photo with text under it. framed: photo and text together on a raised card'),
+  cardButton: z.enum(['full', 'round']).default('full')
+    .describe('Button that adds a product to the basket. full: a wide one with text under the price. round: a small one with a plus beside the price'),
+  newBadgeDays: z.int().min(0).max(365).default(0)
+    .describe('Mark products as new on their cards for this many days after they were first published. 0 for never'),
   productPage: z.enum(['split', 'stacked']).default('split')
     .describe('On wide screens. split: photos beside the details. stacked: a wide row of photos above the details'),
+  productFacts: z.array(z.strictObject({
+    icon: z.enum(BADGE_ICONS),
+    text: translatedText(160).default({}).describe('One line, per language, such as { "en": "Sent within two working days" }'),
+  })).max(6).default([]).describe('Short facts under the basket button on every product page. Only what the shop really offers'),
+  productBlocks: folds(6).describe('Texts for every product page that open on a tap, such as the conditions for returns'),
   categoryPage: z.enum(['grid', 'list']).default('grid')
     .describe('grid: cards in columns. list: one product per row, with its short text'),
   pageHead: z.enum(['plain', 'band']).default('plain')

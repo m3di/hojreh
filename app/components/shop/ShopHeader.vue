@@ -6,6 +6,10 @@ const route = useRoute()
 const { t, pick, language } = useLanguage()
 const header = computed(() => shop.value.variants.header)
 const menu = useMenu()
+const phoneBar = usePhoneBar()
+const { canChoose } = useDisplayMode()
+/** On phones the bar at the bottom opens the same menu. */
+const menuClass = computed(() => ({ 'wide-only': !header.value.phoneMenuButton && phoneBar.value }))
 const links = computed(() => shop.value.links[language.value]?.header ?? [])
 const drawer = useTemplateRef('drawer')
 const { open: basketOpen } = useBasket()
@@ -30,6 +34,7 @@ const isHere = (ref: string) => onCategory.value && here.value.includes(ref)
     <div class="wrap bar">
       <MenuButton
         v-if="header.menuButton === 'before-brand'"
+        :class="menuClass"
         :labelled="header.menuLabel"
         @open="drawer?.open()"
       />
@@ -39,6 +44,7 @@ const isHere = (ref: string) => onCategory.value && here.value.includes(ref)
       >{{ pick(shop.settings.name) }}</NuxtLink>
       <MenuButton
         v-if="header.menuButton === 'after-brand'"
+        :class="menuClass"
         :labelled="header.menuLabel"
         @open="drawer?.open()"
       />
@@ -83,9 +89,11 @@ const isHere = (ref: string) => onCategory.value && here.value.includes(ref)
         >
           <ShopIcon name="search" />
         </NuxtLink>
+        <LazyDisplayModeButton v-if="header.modeButton && canChoose" />
         <BasketButton />
         <MenuButton
           v-if="header.menuButton === 'end'"
+          :class="menuClass"
           :labelled="header.menuLabel"
           @open="drawer?.open()"
         />
@@ -156,7 +164,7 @@ const isHere = (ref: string) => onCategory.value && here.value.includes(ref)
   </SideDrawer>
   <LazyBasketDrawer v-if="basketUsed" />
   <nav
-    v-if="shop.variants.mobileBar === 'tabs'"
+    v-if="phoneBar"
     class="tabs"
     :aria-label="t('shop.shortcuts')"
   >
@@ -222,7 +230,7 @@ const isHere = (ref: string) => onCategory.value && here.value.includes(ref)
 .inline a[data-here], .inline a[aria-current] { background: var(--color-accent-soft); color: var(--color-on-accent-soft); }
 .inline a:active { background: var(--color-surface-sunken); }
 @media (max-width: 47.99rem) {
-  .inline.wide { display: none; }
+  .inline.wide, .bar .wide-only { display: none; }
   /* A long name keeps enough room to be read, and is cut with dots only beyond that. */
   .header[data-categories='inline'] .brand { flex-shrink: 0; max-inline-size: 7.5rem; }
 }

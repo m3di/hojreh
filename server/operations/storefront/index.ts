@@ -8,7 +8,7 @@ import { defineOperation } from '../define'
 import { readDocumentRow } from '../document-row'
 import { noInput } from '../inputs'
 import { readPublishedTheme } from '../theme'
-import { publicVariants } from './links'
+import { productNotes, publicVariants } from './links'
 import { getContentPage } from './pages'
 import { resolveSections } from './sections'
 import { getSitemap } from './sitemap'
@@ -41,4 +41,14 @@ export const getPage = defineOperation({
   },
 })
 
-export const storefrontOperations = [getShop, getPage, getContentPage, getSitemap] as const
+export const getProductNotes = defineOperation({
+  name: 'storefront.get-product-notes',
+  description: 'The facts and texts of the live theme that stand on every product page.',
+  kind: 'read',
+  input: z.strictObject({ language: z.enum(LANGUAGE_CODES) }),
+  permission: 'public',
+  risk: 'direct',
+  run: async (ctx, { language }) => productNotes((await readPublishedTheme(ctx)).theme.variants, await readerFor(ctx, language)),
+})
+
+export const storefrontOperations = [getShop, getPage, getProductNotes, getContentPage, getSitemap] as const

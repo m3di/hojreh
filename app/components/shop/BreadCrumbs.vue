@@ -26,7 +26,8 @@ const { t } = useLanguage()
 <style scoped>
 .crumbs { display: flex; flex-wrap: wrap; font-size: 0.875rem; color: var(--color-text-muted); }
 li { display: inline-flex; align-items: center; min-block-size: 2.25rem; }
-li + li::before { content: '/'; margin-inline: 0.5rem; opacity: 0.6; }
+/* After each name and not before it, so that no line starts with a slash. */
+li:not(:last-child)::after { content: '/'; margin-inline: 0.5rem; opacity: 0.6; }
 a { display: inline-flex; align-items: center; min-block-size: 2.25rem; color: inherit; text-decoration: none; }
 a:hover { text-decoration: underline; }
 </style>

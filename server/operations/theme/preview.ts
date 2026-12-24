@@ -18,7 +18,7 @@ import type { OperationContext } from '../define'
 import { defineOperation } from '../define'
 import { readDocumentRow } from '../document-row'
 import { OperationError } from '../errors'
-import { publicVariants } from '../storefront/links'
+import { productNotes, publicVariants } from '../storefront/links'
 import { readContentPage } from '../storefront/pages'
 import { resolveSections } from '../storefront/sections'
 
@@ -109,6 +109,20 @@ export const getPreviewPage = defineOperation({
     await checkPreview(ctx, token)
     const { doc: theme } = await readDocumentRow(ctx, themeDraft, themeDocument)
     return { sections: await resolveSections(ctx, await readerFor(ctx, language), theme.composition[page].sections, { keepEmpty: true }) }
+  },
+})
+
+export const getPreviewProductNotes = defineOperation({
+  name: 'theme.get-preview-product-notes',
+  description: 'Like storefront.get-product-notes, with the draft.',
+  kind: 'read',
+  input: z.strictObject({ token: z.string().max(200), language: z.enum(LANGUAGE_CODES) }),
+  permission: 'public',
+  risk: 'never',
+  async run(ctx, { token, language }) {
+    await checkPreview(ctx, token)
+    const { doc: theme } = await readDocumentRow(ctx, themeDraft, themeDocument)
+    return productNotes(theme.variants, await readerFor(ctx, language))
   },
 })
 

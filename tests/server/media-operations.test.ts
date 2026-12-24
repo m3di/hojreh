@@ -321,6 +321,10 @@ describe('the library', () => {
     const [a, b] = [await image(), await image()]
     await run(updateMedia, { media: a, alt: { fa: 'دیوار', en: 'Wall' }, name: 'wall 50%' }, EDITOR)
     expect(await run(updateMedia, { media: a, alt: { en: null } }, EDITOR)).toMatchObject({ alt: { fa: 'دیوار' }, name: 'wall 50%' })
+    expect(await run(updateMedia, { media: a, focus: { x: 0, y: 100 } }, EDITOR)).toMatchObject({ focus: { x: 0, y: 100 } })
+    expect(await run(updateMedia, { media: a, name: 'wall 50%' }, EDITOR)).toMatchObject({ focus: { x: 0, y: 100 } })
+    expect(await run(updateMedia, { media: a, focus: null }, EDITOR)).toMatchObject({ focus: null })
+    for (const focus of [{ x: 101, y: 0 }, { x: 1.5, y: 0 }, { x: 1 }]) await expect(run(updateMedia, { media: a, focus } as never, EDITOR)).rejects.toBeInstanceOf(Error)
     expect((await run(listMedia, { name: '0%' }, EDITOR)).items.map(item => item.ref)).toEqual([a])
     expect((await run(listMedia, { missingAlt: true, limit: 1 }, EDITOR)).items[0]!.ref).toBe(b)
     expect((await run(listMedia, { limit: 1, before: b }, EDITOR)).items[0]!.ref).toBe(a)

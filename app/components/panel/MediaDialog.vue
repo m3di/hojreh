@@ -20,16 +20,18 @@ const { busy, problem, act } = useAction()
 
 type Detail = Serialized<OperationOutput<'media.get'>>
 const item = shallowRef<Detail | null>(null)
-const form = reactive<{ name: string, alt: Translated, poster: string | null }>({ name: '', alt: {}, poster: null })
+const form = reactive<{ name: string, alt: Translated, poster: string | null, focus: Detail['focus'] }>({ name: '', alt: {}, poster: null, focus: null })
 const fields = ref<Record<string, Problem>>({})
 
 const load = () => act(async () => {
   item.value = await operation('media.get', { media: props.media })
-  Object.assign(form, { name: item.value.name ?? '', alt: { ...item.value.alt }, poster: item.value.poster?.ref ?? null })
+  Object.assign(form, { name: item.value.name ?? '', alt: { ...item.value.alt }, poster: item.value.poster?.ref ?? null, focus: item.value.focus })
 })
 onMounted(load)
 
 const source = computed(() => item.value?.files.at(-1)?.url)
+/** What the point to keep in view is chosen on. A video without a picture has none. */
+const still = computed(() => can('media.write') ? item.value?.kind === 'video' ? item.value.poster?.url : source.value : null)
 const number = (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat(language.value, { maximumFractionDigits: 1, ...options }).format(value)
 const facts = computed(() => {
   const { value } = item
@@ -48,7 +50,7 @@ const save = () => act(async () => {
   try {
     const alt = Object.fromEntries(languages.value.map(code => [code, form.alt[code]?.trim() || null]))
     const isVideo = item.value?.kind === 'video'
-    const saved = await operation('media.update', { media: props.media, name: form.name.trim() || null, alt, ...isVideo ? { poster: form.poster } : {} })
+    const saved = await operation('media.update', { media: props.media, name: form.name.trim() || null, alt, focus: form.focus, ...isVideo ? { poster: form.poster } : {} })
     emit('changed', saved)
     done('panel.media.saved')
     open.value = false
@@ -107,7 +109,10 @@ async function remove() {
     :title="item?.name || media"
   >
     <FormError :message="problem" />
-    <div class="view">
+    <div
+      v-if="item?.kind !== 'image' || !still"
+      class="view"
+    >
       <video
         v-if="item?.kind === 'video'"
         :src="source"
@@ -122,6 +127,12 @@ async function remove() {
         :alt="pick(item.alt)"
       >
     </div>
+    <PanelFocusPoint
+      v-if="item && still"
+      v-model="form.focus"
+      :src="still"
+      :start="item.poster?.focus"
+    />
     <template v-if="item">
       <p class="muted">
         {{ facts.join(' · ') }}

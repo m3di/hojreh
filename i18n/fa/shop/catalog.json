@@ -14,6 +14,7 @@
   "shop.products.count": "{count} کالا",
   "shop.products.none": "هنوز کالایی در فروشگاه نیست.",
   "shop.product.see": "دیدن این کالا",
+  "shop.product.new": "تازه",
   "shop.product.colors": "در {count} رنگ",
   "shop.product.photos": "تصویرهای کالا",
   "shop.product.photo": "{title}، تصویر {number}",

@@ -2,6 +2,11 @@ import { z } from 'zod'
 import { storedReference } from '../references'
 import { translatedText } from '../translated'
 
+/** Six digits only, so that no other CSS can get in. */
+export const hexColor = z.string()
+  .regex(/^#[0-9a-f]{6}$/i, 'Use a six-digit hex color such as #1a6b5c')
+  .transform(value => value.toLowerCase())
+
 /** Settings that several sections share, so that the same thing has the same name and values everywhere. */
 
 export const TONES = ['plain', 'sunken', 'primary-soft', 'accent-soft', 'primary', 'accent', 'night'] as const
@@ -37,3 +42,25 @@ export const links = (most: number) => z.array(z.strictObject({
 
 export const heading = translatedText(120).default({}).describe('Heading of the section, per language. Left out when empty')
 export const body = translatedText(600).default({}).describe('A few sentences of plain text, per language')
+
+export const BADGE_ICONS = ['delivery', 'packaging', 'return', 'secure', 'payment', 'support', 'original', 'quality', 'gift', 'handmade', 'location', 'time'] as const
+export type BadgeIcon = typeof BADGE_ICONS[number]
+
+/** Titles that open to show a text. */
+export const folds = (most: number) => z.array(z.strictObject({
+  title: translatedText(160).default({}).describe('Per language'),
+  body: translatedText(3000).default({}).describe('Plain text, per language. A blank line starts a new paragraph'),
+})).max(most).default([])
+
+/** `&amp;` is what copying from HTML leaves of `&`. */
+const outsideAddress = z.string().trim().max(500)
+  .regex(/^https:\/\/[^\s"'<>\\@]+$/, 'Use only the https address, without quotes or HTML around it')
+  .transform(value => value.replaceAll('&amp;', '&'))
+
+/** A seal such as eNAMAD's. Its code is taken apart into addresses: HTML and scripts are never stored or shown. */
+export const seals = z.array(z.strictObject({
+  name: translatedText(80).default({}).describe('Such as { "en": "eNAMAD trust seal" }, per language, for people who cannot see it'),
+  link: outsideAddress.describe('The href in the code of the seal, such as https://trustseal.enamad.ir/?id=1&Code=x'),
+  imageAddress: outsideAddress.nullable().default(null).describe('The src of the image in that code. eNAMAD wants its own image, such as https://trustseal.enamad.ir/logo.aspx?id=1&Code=x'),
+  image: mediaReference('An uploaded picture instead, for a seal that has no image address'),
+})).max(4).default([]).describe('Trust seals in the footer. One without any picture shows its name. A seal that only comes as a script cannot be used')

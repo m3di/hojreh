@@ -2,6 +2,7 @@ import type { OperationOutput } from '~~/server/operations'
 import type { Serialized } from './useOperation'
 
 export type ProductPageData = Serialized<OperationOutput<'storefront.get-product'>>
+export type ProductNotes = OperationOutput<'storefront.get-product-notes'>
 export type CategoryPageData = Serialized<OperationOutput<'storefront.get-category'>>
 export type ProductsPageData = Serialized<OperationOutput<'storefront.list-products'>>
 export type ContentPageData = Serialized<OperationOutput<'storefront.get-content-page'>>

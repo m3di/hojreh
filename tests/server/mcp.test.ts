@@ -774,7 +774,7 @@ describe('theme tools', () => {
     const { client } = await withToken()
     await call(client, 'theme_update_draft', { patch: { style: { palette: { brand: '#123456' } }, variants: { header: null }, composition: null } })
     expect((await call(client, 'theme_set_header', { categories: 'strip', menuButton: 'none' })).header)
-      .toEqual({ height: 'regular', menuButton: 'none', menuLabel: false, categories: 'strip', sticky: true })
+      .toEqual({ height: 'regular', menuButton: 'none', menuLabel: false, categories: 'strip', phoneMenuButton: true, modeButton: false, sticky: true })
     expect((await call(client, 'theme_set_header', { height: 'compact' })).header).toMatchObject({ menuButton: 'none', categories: 'strip', height: 'compact' })
     const refused = await call(client, 'theme_set_header', { categories: 'menu' })
     expect(refused.details.issues[0].message).toContain('need a menu button')

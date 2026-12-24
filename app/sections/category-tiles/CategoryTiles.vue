@@ -44,7 +44,12 @@ const sizes = computed(() => ({
               :eager="first"
               alt=""
             >
+              <LazyCategoryIcon
+                v-if="tile.icon"
+                :name="tile.icon"
+              />
               <span
+                v-else
                 class="letter"
                 aria-hidden="true"
               >{{ [...tile.name][0] }}</span>

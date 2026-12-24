@@ -6,6 +6,14 @@ const props = defineProps<{ basket: Basket }>()
 const { t, language, money } = useLanguage()
 const { busy } = useBasket()
 const prices = computed(() => props.basket.delivery.map(method => method.price).sort((a, b) => a.amount - b.amount))
+/** Known here already when every way costs the same. Otherwise it depends on the address. */
+const delivery = computed(() => prices.value.length && prices.value[0]!.amount === prices.value.at(-1)!.amount ? prices.value[0]! : null)
+const later = computed(() => {
+  const [cheapest] = prices.value
+  if (!cheapest || delivery.value) return null
+  return cheapest.amount ? t('shop.basket.delivery.fromLater', { price: money(cheapest) }) : t('shop.basket.delivery.later')
+})
+const total = computed(() => ({ ...props.basket.goods, amount: props.basket.goods.amount + (delivery.value?.amount ?? 0) }))
 /** The way of delivery that becomes free with the least more. */
 const nearly = computed(() => props.basket.delivery.filter(method => method.freeAfter).sort((a, b) => a.freeAfter!.amount - b.freeAfter!.amount)[0])
 const ready = computed(() => props.basket.count > 0 && !props.basket.changed && !props.basket.minimum && props.basket.ordering.open && !busy.value)
@@ -16,23 +24,11 @@ const ready = computed(() => props.basket.count > 0 && !props.basket.changed && 
     <OrderSums
       :subtotal="basket.subtotal"
       :discount="basket.discount"
+      :delivery="delivery"
+      :later="later"
+      :total="total"
       :stale="busy"
-    >
-      <div v-if="prices.length">
-        <dt>{{ t('shop.basket.delivery') }}</dt>
-        <dd>
-          <template v-if="!prices[0]!.amount">
-            {{ t('shop.basket.delivery.free') }}
-          </template>
-          <template v-else-if="prices.length > 1">
-            {{ t('shop.basket.delivery.from', { price: money(prices[0]!) }) }}
-          </template>
-          <template v-else>
-            {{ money(prices[0]!) }}
-          </template>
-        </dd>
-      </div>
-    </OrderSums>
+    />
     <p
       v-if="nearly && basket.count"
       class="hint"

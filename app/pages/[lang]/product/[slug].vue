@@ -9,7 +9,12 @@ const route = useRoute()
 const { t, language } = useLanguage()
 const { load } = useStorefront()
 const slug = String(route.params.slug)
-const { data, error } = await useAsyncData(`product:${language.value}:${slug}`, () => load<ProductPageData>(`products/${encodeURIComponent(slug)}`))
+const { hasNotes } = shop.value
+const [{ data, error }, { data: notes }] = await Promise.all([
+  useAsyncData(`product:${language.value}:${slug}`, () => load<ProductPageData>(`products/${encodeURIComponent(slug)}`)),
+  // The same on every product, and a product without them is better than none.
+  useAsyncData(`product-notes:${language.value}`, async () => hasNotes ? load<ProductNotes>('product-notes').catch(() => null) : null),
+])
 if (error.value || !data.value) showFailure(error.value)
 
 const moved = data.value?.type === 'redirect' ? data.value.slug : null
@@ -142,6 +147,13 @@ usePageHead(() => {
               v-if="variant && variant.availability !== 'out'"
               class="buy-bar"
             >
+              <!-- The price above can be far down on a phone. A screen reader has heard it there. -->
+              <PriceText
+                class="bar-price"
+                aria-hidden="true"
+                :from="variant.price"
+                :before="variant.compareAtPrice"
+              />
               <QuantityStepper
                 v-model="quantity"
                 :label="t('shop.basket.quantity')"
@@ -153,6 +165,10 @@ usePageHead(() => {
                 @added="quantity = 1"
               />
             </div>
+            <LazyProductFacts
+              v-if="notes?.facts.length"
+              :facts="notes.facts"
+            />
           </div>
           <div class="details">
             <section v-if="paragraphs.length">
@@ -176,6 +192,10 @@ usePageHead(() => {
                 </div>
               </dl>
             </section>
+            <LazyFoldList
+              v-if="notes?.blocks.length"
+              :items="notes.blocks"
+            />
           </div>
         </article>
       </div>
@@ -212,10 +232,12 @@ h2 { font-size: 1.2rem; }
 .stock[data-stock='low'] { color: var(--color-sale-text); }
 .stock[data-stock='out'] { color: var(--color-text-muted); }
 .buy-bar { display: flex; align-items: flex-start; gap: 0.75rem; margin-block-start: 1rem; }
+.buy-bar .bar-price { display: none; }
 .buy-bar :deep(.add) { flex: 1; max-inline-size: 22rem; }
 .buy-bar :deep(.stepper button) { block-size: 46px; }
 @media (max-width: 47.99rem) {
-  .buy-bar { position: fixed; inset-inline: 0; inset-block-end: var(--below, 0); z-index: 9; margin: 0; padding: 0.6rem 1rem calc(0.6rem + env(safe-area-inset-bottom)); border-block-start: 1px solid var(--color-border); background: var(--color-surface-raised); color: var(--ink); }
+  .buy-bar { flex-wrap: wrap; row-gap: 0.35rem; position: fixed; inset-inline: 0; inset-block-end: var(--below, 0); z-index: 9; margin: 0; padding: 0.6rem 1rem calc(0.6rem + env(safe-area-inset-bottom)); border-block-start: 1px solid var(--color-border); background: var(--color-surface-raised); color: var(--ink); }
+  .buy-bar .bar-price { display: flex; flex-basis: 100%; line-height: 1.5; }
 }
 .details { display: grid; align-content: start; gap: calc(var(--space) * 1.5); }
 .details p { max-inline-size: 65ch; white-space: pre-line; overflow-wrap: anywhere; }
