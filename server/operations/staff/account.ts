@@ -1,9 +1,11 @@
-import { and, desc, eq, ne } from 'drizzle-orm'
+import { and, desc, eq, isNull, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { secretField } from '../../../shared/private-fields'
+import { endConnection } from '../../auth/connections'
 import { hashPassword, verifyPassword } from '../../auth/password'
-import { sessions, staff } from '../../db/schema'
+import { mcpConnections, oauthCodes, sessions, staff } from '../../db/schema'
 import { createRateLimiter } from '../../security/rate-limit'
+import { actorLabel } from '../actor'
 import type { Actor } from '../actor'
 import type { OperationContext } from '../define'
 import { defineOperation } from '../define'
@@ -32,6 +34,18 @@ export async function endSessions(ctx: OperationContext, staffId: string, except
     .where(and(eq(sessions.staffId, staffId), except ? ne(sessions.tokenHash, except) : undefined))
     .returning({ staffId: sessions.staffId })
   return ended.length
+}
+
+/** Ends all agents of a person for good, and sign-ins of agents that are under way. Returns how many. */
+export async function endAgents(ctx: OperationContext, staffId: string): Promise<number> {
+  await ctx.db.delete(oauthCodes).where(and(eq(oauthCodes.staffId, staffId), isNull(oauthCodes.usedAt)))
+  const active = await ctx.db.select({ id: mcpConnections.id }).from(mcpConnections)
+    .where(and(eq(mcpConnections.staffId, staffId), isNull(mcpConnections.revokedAt))).orderBy(mcpConnections.id)
+  let ended = 0
+  for (const { id } of active) {
+    if (await endConnection(ctx.db, id, { now: ctx.now, label: actorLabel(ctx.actor) })) ended++
+  }
+  return ended
 }
 
 export const getAccount = defineOperation({
@@ -71,15 +85,17 @@ const attempts = createRateLimiter({ limit: 5, windowMs: 15 * 60 * 1000 })
 export const changePassword = defineOperation({
   ...own,
   name: 'account.change-password',
-  description: 'Replaces one\'s own password and signs out all other sessions.',
+  description: 'Replaces one\'s own password, signs out all other sessions and ends one\'s agents.',
   kind: 'write',
   input: z.strictObject({
     current: secretField('The present password', { max: 200 }),
     next: secretField('At least 12 characters', { min: 12, max: 200 }),
+    // Whoever knew the old password may have connected one.
+    endAgents: z.boolean().default(true).describe('Also end the access of all of one\'s agents, with their tokens'),
   }),
   // Slow on purpose, and needs no database.
   prepare: (_ctx, { next }) => hashPassword(next),
-  async run(ctx, { current }, passwordHash) {
+  async run(ctx, { current, endAgents: withAgents }, passwordHash) {
     const { staffId, session } = signedIn(ctx)
     const wait = attempts.hit(staffId)
     if (wait) throw new OperationError('rate_limited', 'Too many attempts', { retryAfterSeconds: wait })
@@ -93,8 +109,9 @@ export const changePassword = defineOperation({
       .where(and(eq(staff.id, staffId), eq(staff.passwordHash, row.passwordHash))).returning({ id: staff.id })
     if (!changed.length) throw new OperationError('conflict', 'The password was changed in the meantime', { reason: 'password_replaced' })
     const sessionsEnded = await endSessions(ctx, staffId, session)
-    ctx.audit({ target: `staff/${staffId}`, after: { passwordChanged: true, sessionsEnded } })
-    return { sessionsEnded }
+    const connectionsEnded = withAgents ? await endAgents(ctx, staffId) : 0
+    ctx.audit({ target: `staff/${staffId}`, after: { passwordChanged: true, sessionsEnded, connectionsEnded } })
+    return { sessionsEnded, connectionsEnded }
   },
 })
 

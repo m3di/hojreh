@@ -7,6 +7,7 @@ import type { OperationOutput } from '../operations'
 import { getShop } from '../operations/storefront'
 import { endPreview, linkedPreview, openPreview, previewShop } from '../preview'
 import { getConfig, runOperation } from '../runtime'
+import { isPanelAddress } from '../security/path'
 
 declare module 'h3' {
   interface H3EventContext {
@@ -36,7 +37,7 @@ export default defineNitroPlugin((nitro) => {
       return
     }
     const path = event.path.split('?')[0]!
-    const isPanel = /^\/panel(?:\/|$)/.test(path)
+    const isPanel = isPanelAddress(path)
     const link = isPanel ? null : linkedPreview(event)
     if (link) {
       if (link.token === 'off') endPreview(event)

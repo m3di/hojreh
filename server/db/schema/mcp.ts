@@ -7,6 +7,8 @@ export const oauthClients = pgTable('oauth_clients', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   redirectUris: jsonb('redirect_uris').$type<string[]>().notNull(),
+  /** Keyed hash of the network that registered it. */
+  source: text('source'),
   createdAt: at('created_at').notNull().defaultNow(),
 })
 

@@ -52,10 +52,13 @@ Shared lists are split by area, so parallel work stays in separate files: `core`
 
 - **An operation:** `defineOperation` in its area, and add it to the area's list. The panel calls it with
   `useOperation()('area.verb', input)`; no route is needed. Mark secret inputs with `secretField()` and customers'
-  data with `personalField()`; name things with `referenceField('P')` and `toReference()`; use `ctx.markSecret()` and `ctx.markPersonal()` for values that are not in the input.
+  data with `personalField()`; name things with `referenceField('P')` and `toReference()`; use `ctx.markSecret()` for a secret that is not in the input, and `personal()`
+  around a customer's data in an audit entry whose field has another name. Personal data is never found by its value.
   Every operation that is not `never` is also an MCP tool: write its description for an agent, and set
   `destructive: false` on a write that loses nothing. An `approval` operation declares
-  `review()` and has a case in `tests/server/approval-contract.test.ts`.
+  `review()` and has a case in `tests/server/approval-contract.test.ts`. A `direct` write that is
+  sometimes too large for an agent alone declares `needsApproval`.
+  A write with a personal field has a case in `tests/server/private-data.test.ts`.
   Every write has a name for people as `panel.operation.<name>`, and every `details.reason` or zod `params.reason` a text as
   `errors.reason.<reason>`. `tests/app/texts.test.ts` finds missing ones.
 - **A table or column:** a new file `server/db/migrations/YYYYMMDDHHMM_what.sql`, and the same in

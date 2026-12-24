@@ -3,7 +3,7 @@ import { DrizzleQueryError } from 'drizzle-orm'
 import type { z } from 'zod'
 import type { Database, Transaction } from '../db/client'
 import { auditLog } from '../db/schema'
-import { collectPrivate, leaves, noPrivateValues, redact } from '../security/redact'
+import { collectPrivate, noPrivateValues, redact } from '../security/redact'
 import type { PrivateValues } from '../security/redact'
 import { actorLabel, hasPermission, staffIdOf } from './actor'
 import type { Actor } from './actor'
@@ -35,6 +35,8 @@ export interface RunOptions {
 export interface Nested {
   /** The outer operation. Work for after the commit or a rollback waits for what happens to that one. */
   outer: OperationContext
+  /** The agent that asked for it, when the actor is the person who approved. */
+  askedBy?: string
   /** Sees what the operation changed, and undoes it by throwing. */
   check?(entries: AuditEntry[]): void
 }
@@ -92,7 +94,7 @@ export function createRunner(db: Database | Transaction, nested?: Nested): RunOp
             now,
             audit: entry => void entries.push(entry),
             markSecret: value => void found.secrets.add(value),
-            markPersonal: value => leaves(value).forEach(leaf => found.personal.add(leaf)),
+            ...nested?.askedBy !== undefined && { askedBy: nested.askedBy },
             afterCommit: work => void afterCommit.push(work),
             afterRollback: work => void undoRun.push(work),
           }, parsed.data, prepared as never)
@@ -100,6 +102,10 @@ export function createRunner(db: Database | Transaction, nested?: Nested): RunOp
           if (operation.kind === 'write') {
             if (!entries.length && !operation.quiet) throw new Error(`${operation.name} changed something without calling ctx.audit()`)
             nested?.check?.(entries)
+            const { needsApproval } = operation
+            if (needsApproval && actor.type === 'mcp' && await needsApproval.check({ db: tx, actor, now, markSecret: value => void found.secrets.add(value) }, entries)) {
+              throw new OperationError('approval_required', `${operation.name} must be approved by a person when ${needsApproval.when}`)
+            }
             if (entries.length) await writeAudit(tx, operation.name, actor, entries, found)
           }
           if (request) await storeAnswer(tx, request, result, found)

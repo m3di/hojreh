@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough, Readable } from 'node:stream'
@@ -133,6 +134,28 @@ describe.skipIf(!hasTools)('with the programs of PostgreSQL 18', () => {
     await expect(restore(shop, '../uploads')).rejects.toThrow('There is no backup')
     truncateSync(join(shop.config.dataDir, 'backups', name, 'database.dump'), 100)
     await expect(restore(shop, name)).rejects.toThrow('damaged')
+  })
+
+  it('refuses a backup that names files outside of its folder, or has links in it', async () => {
+    const { name } = await save(shop)
+    const folder = join(shop.config.dataDir, 'backups', name)
+    const [listFile, infoFile] = [join(folder, 'uploads.json'), join(folder, 'backup.json')]
+    const [list, info] = [readFileSync(listFile, 'utf8'), JSON.parse(readFileSync(infoFile, 'utf8'))]
+    const secret = join(shop.config.dataDir, 'secret.txt')
+    writeFileSync(secret, 'x')
+    await closeConnections(shop)
+    for (const path of ['../../../escaped.txt', '/tmp/escaped.txt', 'images/../../escaped.txt', 'images\\..\\x', '', './x', 'images//x']) {
+      const forged = JSON.stringify({ ...JSON.parse(list), [path]: { bytes: 1, modified: 1, sha256: createHash('sha256').update('x').digest('hex') } })
+      writeFileSync(listFile, forged)
+      writeFileSync(infoFile, JSON.stringify({ ...info, uploads: { ...info.uploads, sha256: createHash('sha256').update(forged).digest('hex') } }))
+      await expect(restore(shop, name, { replace: true, despiteDamage: true }), path).rejects.toThrow('outside of its folder')
+    }
+    writeFileSync(listFile, list)
+    writeFileSync(infoFile, JSON.stringify(info))
+    symlinkSync(secret, join(folder, 'uploads/images/link.webp'))
+    await expect(restore(shop, name, { replace: true })).rejects.toThrow('something else than files')
+    rmSync(join(folder, 'uploads/images/link.webp'))
+    await restore(shop, name, { replace: true })
   })
 
   it('leaves the database as it was when a dump cannot be read to its end', async () => {

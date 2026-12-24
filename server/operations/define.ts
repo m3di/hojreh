@@ -12,6 +12,8 @@ export interface AuditEntry {
   target: string
   before?: unknown
   after?: unknown
+  /** For a target that this change makes, and that has no reference before: what a request for approval calls it. */
+  newTarget?: string
 }
 
 export interface OperationContext {
@@ -19,15 +21,18 @@ export interface OperationContext {
   db: Transaction
   actor: Actor
   now: Date
-  /** Every write calls this once per thing it changed. Secrets are removed before storing. */
+  /**
+   * Every write calls this once per thing it changed. Secrets and personal fields of the input are removed before storing;
+   * wrap other personal data in `personal()`. The target stays as it is, so never put any in it.
+   */
   audit(entry: AuditEntry): void
   /** Marks a value the input schema could not mark with `secretField()`, so it never reaches the audit log. */
   markSecret(value: string): void
   /**
-   * Marks a customer's data that is not in the input under a `personalField()`, such as an address read
-   * from the database. Give the value itself or a whole object. The audit log then shows only whether it changed.
+   * For an operation that a person approved: the label of the agent that asked for it and wrote its input, such as its
+   * note. `actor` is the person.
    */
-  markPersonal(value: unknown): void
+  askedBy?: string
   /**
    * Runs `work` after the transaction has committed, and never if it rolls back: for calls to other
    * services, deleting files, and anything slow. The caller's result waits for it, but its failure is only
@@ -47,7 +52,7 @@ export interface OperationContext {
   afterRollback(work: () => unknown): void
 }
 
-export type ReviewContext = Pick<OperationContext, 'db' | 'actor' | 'now' | 'markSecret' | 'markPersonal'>
+export type ReviewContext = Pick<OperationContext, 'db' | 'actor' | 'now' | 'markSecret'>
 export type PrepareContext = Pick<OperationContext, 'actor' | 'now' | 'afterRollback'>
 
 export interface ReviewFacts {
@@ -78,6 +83,13 @@ export interface Operation<
    */
   quiet?: boolean
   /**
+   * For a `direct` write whose effect decides whether an agent needs approval. For an agent, `check` sees what `run` gave to
+   * `ctx.audit()`, in the same transaction, before it is saved. If it returns true everything is undone, and the MCP endpoint
+   * asks a person instead. A request shows what a trial of `run` would change, so `review` is not needed, but `run` may
+   * only touch the database. `when` completes "Needs approval when …" for agents.
+   */
+  needsApproval?: { when: string, check(ctx: ReviewContext, entries: AuditEntry[]): Promise<boolean> }
+  /**
    * Required when `risk` is `approval`: what the operation would change, without changing anything. It runs when
    * an agent asks, inside a savepoint that is rolled back, and again right before `run` when a person approves.
    * - Take the same locks as `run`, first, so nothing can change between the two.
@@ -103,6 +115,9 @@ export interface Operation<
 }
 
 export type AnyOperation = Operation<string, z.ZodType, unknown>
+
+/** Whether a request for approval of it can exist. */
+export const canNeedApproval = ({ risk, needsApproval }: Pick<AnyOperation, 'risk' | 'needsApproval'>) => risk === 'approval' || !!needsApproval
 
 export function defineOperation<const Name extends string, Input extends z.ZodType, Output, Prepared = undefined>(
   operation: Operation<Name, Input, Output, Prepared>,

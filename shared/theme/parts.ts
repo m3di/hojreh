@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isPlainAddress, PLAIN_ADDRESS } from '../links'
 import { storedReference } from '../references'
 import { translatedText } from '../translated'
 
@@ -18,9 +19,10 @@ export const shape = z.enum(SHAPES)
 
 export const mediaReference = (description: string) => storedReference('M', description).nullable().default(null)
 
-export const LINK_PATTERN = /^(?:[PCT]-[1-9]\d{0,8}|\/(?![/\\])[^\s\\]*|https:\/\/[^\s"<>\\]+)$/
+export const LINK_PATTERN = /^(?:[PCT]-[1-9]\d{0,8}|\/(?![/\\])[^\s\\]*|https:\/\/(?![^/?#]*@)[^\s"<>\\]+)$/
 
 export const link = z.string().max(500).regex(LINK_PATTERN, 'Use a reference such as C-3, P-12 or T-2, a path such as /products, or an https address')
+  .refine(isPlainAddress, PLAIN_ADDRESS)
   .describe('Where it leads: a category (C-3), a product (P-12), a page of your own (T-2), a path in this shop without the language (/products, '
     + '/products?max=7000000 with the price in rials, /search) or an https address. A link to something hidden or deleted is not shown')
 

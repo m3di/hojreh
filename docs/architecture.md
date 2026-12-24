@@ -30,6 +30,8 @@ same transaction and compares what it recorded with `ctx.audit()`. So both retur
 same locks as `run()`, and neither puts times, random values or new ids in them. Fields that may change while a
 request waits, such as stock, are listed in `volatile`; `facts()` adds a summary, titles and notes for the person who decides.
 `tests/server/approval-contract.test.ts` needs a case for every such operation. They cannot have a `prepare()`.
+A `direct` write can instead declare `needsApproval`, which looks at what `run` recorded, in the same transaction. Its
+request shows a trial of `run` that is undone, so there is no second description to keep equal.
 
 **After the commit.** `ctx.afterCommit()` runs work once the change is saved, and not at all if it was
 rolled back: calls to other services, deleting files, anything slow. Its failure is logged and never turns

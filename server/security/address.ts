@@ -14,9 +14,24 @@ export function connectionOf(address: string): string | null {
   const kind = isIP(plain)
   if (!kind || inside.check(plain, kind === 6 ? 'ipv6' : 'ipv4')) return null
   if (kind === 4) return plain
+  return `${groupsOf(plain).slice(0, 4).join(':')}::/64`
+}
+
+/** What a limit counts by. Behind a proxy that is not known all visitors have one address, and then it is that one. */
+export const limitKey = (address: string) => connectionOf(address) ?? address
+
+/**
+ * For sharing something scarce out fairly: like a connection, but a /48 of IPv6. One customer of a provider can have
+ * 65,536 connections in it. Too wide for a limit that would lock somebody out.
+ */
+export function networkOf(address: string): string {
+  const connection = connectionOf(address)
+  return connection?.endsWith('::/64') ? `${connection.split(':').slice(0, 3).join(':')}::/48` : connection ?? address
+}
+
+function groupsOf(plain: string): string[] {
   const [head = '', tail] = new URL(`http://[${plain}]`).hostname.slice(1, -1).split('::')
   const start = head ? head.split(':') : []
   const end = tail ? tail.split(':') : []
-  const groups = tail === undefined ? start : [...start, ...Array<string>(8 - start.length - end.length).fill('0'), ...end]
-  return `${groups.slice(0, 4).join(':')}::/64`
+  return tail === undefined ? start : [...start, ...Array<string>(8 - start.length - end.length).fill('0'), ...end]
 }

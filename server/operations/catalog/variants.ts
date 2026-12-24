@@ -11,6 +11,7 @@ import { OperationError } from '../errors'
 import { requireMedia } from '../media/view'
 import { checkRevision } from './categories'
 import { optionKey, priceField, revisionField } from './inputs'
+import { dropFacts, needsApprovalForDrop } from './price-drop'
 import { refreshProduct } from './search'
 import { MAX_STOCK, moveStock, requireNotHeld } from './stock'
 
@@ -221,6 +222,9 @@ export const setVariants = defineOperation({
   }),
   permission: 'catalog.write',
   risk: 'direct',
+  needsApproval: needsApprovalForDrop,
+  volatile: ['stock', 'ref'],
+  facts: dropFacts,
   run: (ctx, { product, expectedRevision, options, variants: list }) => changeVariants(ctx, product, expectedRevision, async () => {
     const clean = cleanOptions(options)
     await saveVariants(ctx, product, clean, list)
@@ -247,6 +251,9 @@ export const updateVariants = defineOperation({
   }),
   permission: 'catalog.write',
   risk: 'direct',
+  needsApproval: needsApprovalForDrop,
+  volatile: ['stock', 'ref'],
+  facts: dropFacts,
   run: (ctx, { product, expectedRevision, variants: list }) => changeVariants(ctx, product, expectedRevision, async () => {
     const rows = await ctx.db.select().from(variants).where(eq(variants.productId, product)).orderBy(variants.id).for('update')
     const next = list.map(({ variant, image, ...patch }) => {

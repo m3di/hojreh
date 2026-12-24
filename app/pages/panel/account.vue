@@ -22,6 +22,7 @@ const saveName = () => naming.act(async () => {
 })
 
 const passwords = reactive({ current: '', next: '' })
+const endAgents = ref(true)
 const fields = ref<Record<string, Problem>>({})
 const isShown = ref(false)
 const changing = useAction()
@@ -32,10 +33,11 @@ const changePassword = () => changing.act(async () => {
   }
   if (Object.keys(fields.value).length) return showFirstProblem()
   try {
-    const { sessionsEnded } = await operation('account.change-password', { ...passwords })
+    const { sessionsEnded, connectionsEnded } = await operation('account.change-password', { ...passwords, endAgents: endAgents.value })
     Object.assign(passwords, { current: '', next: '' })
+    endAgents.value = true
     await refresh()
-    done(sessionsEnded ? 'panel.account.password.saved.others' : 'panel.account.password.saved', { count: sessionsEnded })
+    done(connectionsEnded ? 'panel.account.password.saved.agents' : sessionsEnded ? 'panel.account.password.saved.others' : 'panel.account.password.saved', { count: connectionsEnded || sessionsEnded })
   }
   catch (failure) {
     if (apiFailure(failure).details?.reason !== 'wrong_password') throw failure
@@ -143,6 +145,11 @@ useUnsaved(() => passwords.next !== '')
         <PanelToggle
           v-model="isShown"
           :label="t('panel.account.password.show')"
+        />
+        <PanelToggle
+          v-model="endAgents"
+          :label="t('panel.account.password.agents')"
+          :hint="t('panel.account.password.agents.hint')"
         />
         <p class="muted">
           {{ t('panel.account.password.text') }}

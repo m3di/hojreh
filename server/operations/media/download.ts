@@ -88,6 +88,7 @@ function checkUrl(address: string, net: Network): URL {
   const url = new URL(address)
   if (url.protocol !== 'https:') throw refuse('Only https:// addresses can be imported.', 'bad_address')
   if (url.port) throw refuse('Addresses with a port number cannot be imported.', 'bad_address')
+  if (/\p{C}/u.test(address)) throw refuse('The address has invisible characters.', 'bad_address')
   if (url.username || url.password) throw refuse('Addresses with a user name or password cannot be imported.', 'bad_address')
   // Node connects to a literal address without a lookup, so it has to be checked here.
   const host = url.hostname.replace(/^\[|\]$/g, '')

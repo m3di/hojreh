@@ -2,6 +2,7 @@
 import type { OperationOutput } from '~~/server/operations'
 import type { Serialized } from '~/composables/useOperation'
 import { weightiestAnswer } from '~/forms/order'
+import { visibleText } from '#shared/visible-text'
 
 /** What happened to an order, the newest first, with a place to write notes. */
 type Order = Serialized<OperationOutput<'orders.get'>>
@@ -40,6 +41,11 @@ function detail({ data }: Order['timeline'][number]): string[] {
     ...words('panel.orders.resolve', resolution),
     ...words('panel.orders.answer', weightiestAnswer(answers ?? []) ?? undefined),
   ]
+}
+/** After an approval the agent wrote the note, and the person agreed to the change. */
+function by({ by, data }: Order['timeline'][number]): string {
+  const { askedBy } = data as { askedBy?: string }
+  return askedBy ? t('panel.orders.asked', { agent: actorName(askedBy), person: actorName(by) }) : actorName(by)
 }
 const mayRead = computed(() => can('customers.read'))
 </script>
@@ -87,12 +93,12 @@ const mayRead = computed(() => can('customers.read'))
           v-if="event.note"
           class="note"
         >
-          <bdi v-if="mayRead">{{ event.note }}</bdi>
+          <bdi v-if="mayRead">{{ visibleText(event.note) }}</bdi>
           <template v-else>
             {{ t('panel.orders.note.hidden') }}
           </template>
         </p>
-        <small class="muted">{{ date(event.at, { time: true }) }} · <bdi>{{ actorName(event.by) }}</bdi></small>
+        <small class="muted">{{ date(event.at, { time: true }) }} · <bdi>{{ by(event) }}</bdi></small>
       </li>
     </ol>
   </section>

@@ -37,7 +37,8 @@ export function describeTool(operation: AnyOperation): Tool {
   const tool: Tool = {
     name: toolName(operation.name),
     description: withToolNames(operation.description)
-      + (operation.risk === 'approval' ? ' Needs approval: this returns a reference, and a person decides in the panel.' : ''),
+      + (operation.risk === 'approval' ? ' Needs approval: this returns a reference, and a person decides in the panel.' : '')
+      + (operation.needsApproval ? ` Needs approval when ${operation.needsApproval.when}: then nothing changes yet, and this returns a reference.` : ''),
     inputSchema: nameToolsIn(inputSchema(operation.input)),
     annotations: {
       readOnlyHint: reads,
@@ -104,7 +105,14 @@ export function createMcpEndpoint({ db, run, oauth, url, version, callsPerMinute
     }
     const operation = activeRegistry().all().find(item => item.permission !== 'public' && toolName(item.name) === name)
     if (!operation) throw new OperationError('not_found', `There is no tool ${name}. List the tools to see what exists`)
-    if (operation.risk !== 'approval') return run(operation, input, actor)
+    if (operation.risk !== 'approval') {
+      try {
+        return await run(operation, input, actor)
+      }
+      catch (error) {
+        if (!operation.needsApproval || !(error instanceof OperationError) || error.code !== 'approval_required') throw error
+      }
+    }
     const request = await run(requestApproval, { operation: operation.name, input }, actor)
     return {
       ...request,

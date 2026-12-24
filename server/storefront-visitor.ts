@@ -6,7 +6,7 @@ import type { BasketView } from './operations/orders/basket'
 import { OperationError } from './operations/errors'
 import type { PaymentServices } from './payments'
 import { getConfig, getDb, getDriver, getSecretBox, runOperation } from './runtime'
-import { connectionOf } from './security/address'
+import { connectionOf, limitKey } from './security/address'
 import { createRateLimiter } from './security/rate-limit'
 
 const secure = () => getConfig().url.startsWith('https:')
@@ -55,7 +55,7 @@ const limits = {
 }
 
 /** Counts one attempt, by the visitor's address unless `key` says otherwise, and refuses when there were too many. */
-export function limitVisitor(event: H3Event, what: keyof typeof limits, key: string = event.context.visitorAddress ?? visitorAddress(event)): void {
+export function limitVisitor(event: H3Event, what: keyof typeof limits, key: string = limitKey(event.context.visitorAddress ?? visitorAddress(event))): void {
   const wait = limits[what].hit(key)
   if (wait) throw new OperationError('rate_limited', 'Too many attempts', { retryAfterSeconds: wait })
 }

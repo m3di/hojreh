@@ -1,5 +1,6 @@
 import { defineEventHandler, setResponseHeaders } from 'h3'
 import { forbiddenOrigin, isSameOrigin } from '../http'
+import { isPanelAddress } from '../security/path'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
@@ -16,7 +17,7 @@ export default defineEventHandler((event) => {
     'referrer-policy': 'strict-origin-when-cross-origin',
   })
   const path = event.path.split('?')[0]!
-  if (path.startsWith('/panel')) setResponseHeaders(event, { 'cache-control': 'no-store' })
+  if (isPanelAddress(path)) setResponseHeaders(event, { 'cache-control': 'no-store' })
   if (SAFE_METHODS.has(event.method) || COOKIELESS.some(prefix => path === prefix || path.startsWith(`${prefix}/`))) return
   if (!isSameOrigin(event)) throw forbiddenOrigin()
 })
