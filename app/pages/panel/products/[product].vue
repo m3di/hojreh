@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  checkProduct, emptyProduct, explainProductFailure, removedVariants, toCreateInput, toProductForm, toSaveInput,
+  checkProduct, emptyProduct, explainProductFailure, mergeProduct, removedVariants, toCreateInput, toProductForm, toSaveInput,
 } from '~/forms/product'
 import type { ProductForm } from '~/forms/product'
 import { moveItem } from '~/forms/values'
@@ -13,6 +13,7 @@ const operation = useOperation()
 const can = useCan()
 const { confirm } = useConfirm()
 const { done, failed } = useToast()
+const { pathLabel } = useFieldText()
 const { flat } = useCategories()
 const { remember } = useMediaItems()
 
@@ -29,33 +30,53 @@ function read(view: View) {
   return { doc: toProductForm({ ...view, media: view.media.map(item => item.ref) }), revision: view.revision }
 }
 
+/** The product, once it has a reference. */
+const target = ref(ref_)
 const editor = useEditor<ProductForm>({
   start: data.value ? read(data.value) : { doc: emptyProduct(), revision: 0 },
-  load: async () => read(await operation('catalog.get-product', { product: ref_ })),
+  load: async () => read(await operation('catalog.get-product', { product: target.value })),
   check: checkProduct,
   explain: (error, form) => explainProductFailure(apiFailure(error).details, fieldProblems(error), form),
+  merge: mergeProduct,
+  create: !isNew
+    ? undefined
+    : async (doc) => {
+      const view = await operation('catalog.create-product', toCreateInput(doc))
+      target.value = view.ref
+      return keep(view)
+    },
   async save(_patch, revision, doc, before) {
-    if (isNew) {
-      const created = await operation('catalog.create-product', toCreateInput(doc))
-      saved.value = created.ref
-      return { doc, revision: created.revision }
-    }
     const lost = removedVariants(before.variants, doc.variants).length
-    const view = await operation('catalog.save-product', toSaveInput(ref_, revision, before, doc))
-    stock.value = Object.fromEntries(view.variants.map(variant => [variant.ref, variant.stock]))
-    done(lost ? 'panel.product.saved.removed' : 'panel.product.saved', { count: lost })
-    return { doc: toProductForm(view), revision: view.revision }
+    const saved = keep(await operation('catalog.save-product', toSaveInput(target.value, revision, before, doc)))
+    if (!isNew) done(lost ? 'panel.product.saved.removed' : 'panel.product.saved', { count: lost })
+    return saved
   },
 })
+function keep(view: Parameters<typeof toProductForm>[0] & { revision: number, variants: { ref: string, stock: number }[] }) {
+  stock.value = Object.fromEntries(view.variants.map(variant => [variant.ref, variant.stock]))
+  return { doc: toProductForm(view), revision: view.revision }
+}
 const { form, original, dirty, busy, problem, problems, clash, submit, discard } = editor
-const saved = ref<string | null>(null)
 
 async function save() {
   await submit()
-  if (!saved.value) return
+  if (!isNew || editor.isNew.value || dirty.value) return
   done(form.value.status === 'active' ? 'panel.product.created' : 'panel.product.created.draft')
-  await navigateTo(`/panel/products/${saved.value}`, { replace: true })
+  await navigateTo(`/panel/products/${target.value}`, { replace: true })
 }
+
+/** Names the variant and not its reference: `Red, large › Price`. */
+function clashLabel(path: string): string {
+  const [list, ref, field] = path.split('.')
+  if (list === 'options') return t('panel.product.options')
+  if (list !== 'variants' || !ref) return pathLabel(path)
+  const variant = [form, original].flatMap(({ value }) => value.variants).find(item => item.ref === ref)
+  const name = variant ? variantName(variant) : ''
+  return [name || t('panel.product.variants'), ...field ? [pathLabel(field)] : []].join(' › ')
+}
+const variantName = (variant: ProductForm['variants'][number]) => [...form.value.options, ...original.value.options]
+  .filter((option, index, all) => all.findIndex(({ key }) => key === option.key) === index)
+  .map(option => pick(option.values.find(value => value.key === variant.options[option.key])?.label ?? {})).filter(Boolean).join('، ')
 
 const title = computed(() => pick(form.value.title) || t(isNew ? 'panel.products.new' : 'panel.product.untitled'))
 useHead({ title: () => title.value })
@@ -76,8 +97,7 @@ const adjusting = ref<string | null>(null)
 const isAdjusting = computed({ get: () => adjusting.value !== null, set: value => void (value || (adjusting.value = null)) })
 const adjustingName = computed(() => {
   const variant = form.value.variants.find(item => item.ref === adjusting.value)
-  const parts = form.value.options.map(option => pick(option.values.find(value => value.key === variant?.options[option.key])?.label ?? {})).filter(Boolean)
-  return [title.value, ...parts].join('، ')
+  return [title.value, variant ? variantName(variant) : ''].filter(Boolean).join('، ')
 })
 const setStock = (variant: string, count: number) => void (stock.value = { ...stock.value, [variant]: count })
 const total = computed(() => Object.values(stock.value).reduce((sum, count) => sum + count, 0))
@@ -105,7 +125,7 @@ async function setStatus(next: ProductForm['status']) {
   const before = original.value.status
   const change = async (value: ProductForm['status']) => {
     const view = await operation('catalog.update-product', { product: ref_, status: value })
-    editor.reset({ doc: toProductForm(view), revision: view.revision })
+    editor.accept(keep(view))
   }
   await change(next).then(() => done('panel.product.archived', {}, () => change(before)), failed)
 }
@@ -132,7 +152,6 @@ async function setStatus(next: ProductForm['status']) {
         class="badge"
       ><bdi>{{ ref_ }}</bdi></span>
     </PanelHeader>
-    <PanelConflict :clash="clash" />
 
     <section class="card">
       <PanelChoice
@@ -344,6 +363,8 @@ async function setStatus(next: ProductForm['status']) {
       :dirty="dirty"
       :busy="busy"
       :problem="problem"
+      :clash="clash"
+      :clash-label="clashLabel"
       :label="isNew ? t('panel.product.create') : undefined"
       @discard="discard"
     />

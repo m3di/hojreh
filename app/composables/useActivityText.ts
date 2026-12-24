@@ -11,6 +11,7 @@ export function useActivityText() {
   function targetName(target: string): string {
     const exact = `panel.target.${target}`
     if (hasMessage(exact)) return t(exact)
+    if (/^T-\d+\/published$/.test(target)) return t('panel.target.page.published', { reference: target.split('/')[0]! })
     const kind = `panel.target.${target.split('/')[0]}`
     if (!target.includes('/') || !hasMessage(kind)) return target
     // Accounts have a long id that says nothing to a person.
@@ -21,6 +22,7 @@ export function useActivityText() {
     if (/^P-\d+$/.test(target)) return `/panel/products/${target}`
     if (/^C-\d+$/.test(target)) return `/panel/categories/${target}`
     if (/^M-\d+$/.test(target)) return `/panel/media?item=${target}`
+    if (/^T-\d+/.test(target)) return `/panel/pages/${target.split('/')[0]}`
     if (target.startsWith('theme/')) return '/panel/theme'
     return target === 'settings' ? '/panel/settings' : null
   }

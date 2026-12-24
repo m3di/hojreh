@@ -15,8 +15,8 @@ function keepPreview(event: H3Event, token: string, maxAge?: number): void {
 
 export const endPreview = (event: H3Event) => keepPreview(event, '', 0)
 
-/** The token in a preview link, which is what somebody just opened. */
-export const linkedPreview = (event: H3Event) => event.context.previewLink || null
+/** The preview link somebody just opened. */
+export const linkedPreview = (event: H3Event) => event.context.previewLink ?? null
 
 /** The preview this request is part of, from the cookie that opening its link left. */
 export const previewToken = (event: H3Event) => getCookie(event, cookieName()) ?? null

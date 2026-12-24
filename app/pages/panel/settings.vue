@@ -63,7 +63,6 @@ const zoneText = (zone: string) => {
       :title="t('panel.settings.title')"
       :text="t('panel.settings.intro')"
     />
-    <PanelConflict :clash="clash" />
 
     <section class="card">
       <div class="row">
@@ -209,6 +208,7 @@ const zoneText = (zone: string) => {
       :dirty="dirty"
       :busy="busy"
       :problem="problem"
+      :clash="clash"
       @discard="discard"
     />
   </form>

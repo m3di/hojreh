@@ -7,7 +7,8 @@ How changes work
 - Never: payment keys and other secrets, staff accounts, the audit log and code are not available here. Do not ask your user for passwords or keys.
 
 Working well
-- Theme: theme_set_header for the header, theme_add_section, theme_update_section and theme_move_section for the homepage, theme_update_draft for everything else. Then theme_preview for a link your user can open, and theme_publish to ask for it to go live.
+- Theme: theme_apply_preset for a whole look to start from, theme_set_header for the header, theme_add_section, theme_update_section and theme_move_section for the homepage, theme_set_links for links in the header and footer, theme_update_draft for everything else. Then theme_preview for a link your user can open, and theme_publish to ask for it to go live.
+- Pages such as About, Shipping or Returns: pages_create and pages_update change a draft, and pages_publish asks for it to go live.
 - Things have short references such as home/hero-1. Use them with your user too.
 - Errors have a stable code and say what would be accepted. On "conflict", read again before you repeat the change.
 
@@ -28,7 +29,8 @@ export const setupPrompt = (available: ReadonlySet<string>, language?: string) =
     ...(has('media_') ? ['Add the photos I give you with the media tools, with a description for each.'] : []),
     ...(available.has('theme_update_draft')
       ? [
-          'Set the colors, fonts and shapes with theme_update_draft. theme_describe with part "style" lists the options. If colorAdjustments is not empty, tell me what was changed to stay readable.',
+          'Start from the look that fits best: theme_list_presets describes them and theme_apply_preset puts one into the draft.',
+          'Then set the colors, fonts and shapes with theme_update_draft. theme_describe with part "style" lists the options. If colorAdjustments is not empty, tell me what was changed to stay readable.',
           'Set the header with theme_set_header. With only a few categories, showing them inline or as a strip lets visitors see them at once.',
           'Build the homepage with theme_add_section. theme_describe with part "sections" lists what exists. Start with four to six sections and write the texts in every language of the shop.',
         ]

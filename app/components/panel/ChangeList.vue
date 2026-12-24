@@ -18,6 +18,7 @@ const { pathLabel, known, section } = useFieldText()
 function textOf(value: unknown, path: string): string {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'number' && /(?:^|\.)(?:price|compareAtPrice)$/.test(path)) return money({ amount: value, currency: 'IRR' })
+  if (typeof value === 'number') return new Intl.NumberFormat(language.value).format(value)
   if (typeof value === 'boolean') return t(value ? 'panel.yes' : 'panel.no')
   if (typeof value === 'string') {
     const key = path.split('.').at(-1)!
@@ -52,7 +53,7 @@ const groups = computed(() => props.changes.map(({ target, before, after }, inde
     ],
   }))
   const open = expanded.value.has(index)
-  return { target, title: props.titles?.[target], open, ...visiblePart(all, open) }
+  return { target, title: props.titles?.[target.split('/')[0]!], open, ...visiblePart(all, open) }
 }))
 
 const shown = (text: string, open: boolean) => open || text.length <= VALUE_LIMIT ? text : `${text.slice(0, VALUE_LIMIT)}…`

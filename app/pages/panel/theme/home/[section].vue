@@ -23,7 +23,8 @@ const { data: forms, error: formsError, refresh: refreshForms } = await loadForm
 const { data: draft, error, refresh } = await useAsyncData(`panel-theme-draft-${id}`, () => operation('theme.get-draft', {}), { deep: false })
 
 type Draft = NonNullable<typeof draft.value>
-const sectionIn = ({ theme }: Pick<Draft, 'theme'>) => theme.composition.home.sections.find(item => item.id === id)
+const target = ref(id)
+const sectionIn = ({ theme }: Pick<Draft, 'theme'>) => theme.composition.home.sections.find(item => item.id === target.value)
 const type = isNew ? String(route.query.type) : draft.value && sectionIn(draft.value)?.type
 const form = computed<SectionForm | undefined>(() => forms.value?.sections.find(item => item.type === type))
 const title = computed(() => form.value ? text.section(form.value.type) : t('panel.theme.section.gone'))
@@ -40,7 +41,6 @@ const inSection = (problems: Record<string, Problem>) => Object.fromEntries(Obje
 
 const editor = useEditor<Settings>({
   start: { doc: start, revision: draft.value?.revision ?? 0 },
-  always: isNew,
   async load() {
     const latest = await operation('theme.get-draft', {})
     return { doc: settingsOf(latest), revision: latest.revision }
@@ -48,18 +48,27 @@ const editor = useEditor<Settings>({
   clean: doc => toInput(form.value!.settings, doc) as Settings,
   check: doc => faultProblems(findFaults(form.value!.settings, toInput(form.value!.settings, doc)), 'settings'),
   explain: error => inSection(fieldProblems(error)),
-  async save(patch, revision, doc) {
-    const saved = isNew
-      ? await operation('theme.add-section', { page: 'home', type: form.value!.type as 'rich-text', settings: doc })
-      : await operation('theme.update-section', { reference: `home/${id}`, settings: patch })
+  create: !isNew
+    ? undefined
+    : async (doc) => {
+      const saved = await operation('theme.add-section', { page: 'home', type: form.value!.type as 'rich-text', settings: doc })
+      target.value = saved.reference.split('/')[1]!
+      await changed()
+      return { doc, revision: saved.revision }
+    },
+  async save(patch, expectedRevision, doc) {
+    const saved = await operation('theme.update-section', { reference: `home/${target.value}`, settings: patch, expectedRevision })
     await changed()
-    done(isNew ? 'panel.theme.section.added' : 'panel.theme.section.saved', { name: title.value })
-    return { doc: 'section' in saved ? saved.section?.settings as Settings ?? doc : doc, revision: saved.revision ?? revision }
+    if (!isNew) done('panel.theme.section.saved', { name: title.value })
+    return { doc: saved.section?.settings as Settings ?? doc, revision: saved.revision }
   },
 })
-const { form: settings, dirty, busy, problem, problems, submit, discard } = editor
-const save = async () => {
-  if (await submit() && isNew) await navigateTo('/panel/theme/home')
+const { form: settings, dirty, busy, problem, problems, clash, submit, discard } = editor
+async function save() {
+  await submit()
+  if (!isNew || editor.isNew.value || dirty.value) return
+  done('panel.theme.section.added', { name: title.value })
+  await navigateTo('/panel/theme/home')
 }
 const texts = computed(() => (form.value?.settings.fields ?? []).filter(field => field.kind === 'translated').map(field => settings.value[field.key] as Translated))
 const hasTexts = computed(() => JSON.stringify(form.value ?? '').includes('"kind":"translated"'))
@@ -105,9 +114,10 @@ const hasTexts = computed(() => JSON.stringify(form.value ?? '').includes('"kind
       </section>
       <PanelSaveBar
         v-if="can('theme.write')"
-        :dirty="dirty || isNew"
+        :dirty="dirty || editor.isNew.value"
         :busy="busy"
         :problem="problem"
+        :clash="clash"
         :label="isNew ? t('panel.theme.section.add') : undefined"
         @discard="discard"
       />

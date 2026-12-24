@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { OperationInput, OperationOutput } from '~~/server/operations'
 import type { Serialized } from '~/composables/useOperation'
+import { saveCounts } from '~/forms/count'
+import type { Counted } from '~/forms/count'
 import type { Problem } from '~/utils/failure'
 
 definePageMeta({ layout: 'panel', middleware: 'staff' })
@@ -50,40 +52,54 @@ const badge = (count: number) => count === 0 ? 'badge-bad' : count <= (data.valu
 const adjusting = shallowRef<{ row: Row, variant: Variant } | null>(null)
 const isAdjusting = computed({ get: () => adjusting.value !== null, set: value => void (value || (adjusting.value = null)) })
 
-// Counting: numbers are typed beside many things and saved together.
+// Counting: numbers are typed beside many things and saved together, also those that a search or filter hides again.
 const counting = ref(false)
-const counted = ref<Record<string, number | null>>({})
+const counted = ref<Record<string, Omit<Counted, 'value'> & { value: number | null }>>({})
 const problems = ref<Record<string, Problem>>({})
 const saving = useAction()
-const typed = computed(() => Object.entries(counted.value).filter(([, value]) => value !== null))
+const typed = computed(() => Object.values(counted.value).filter((item): item is Counted => item.value !== null))
 useUnsaved(() => counting.value && typed.value.length > 0)
 function stopCounting() {
   counting.value = false
   counted.value = {}
   problems.value = {}
 }
-const variants = computed(() => new Map<string, Variant>(rows.value.flatMap(row => row.variants.map(variant => [variant.ref, variant] as const))))
+const nameOf = (row: Row, variant: Variant) => [pick(row.title), optionsText(row, variant)].filter(Boolean).join('، ')
+function count(row: Row, variant: Variant, value: number | null) {
+  counted.value = { ...counted.value, [variant.ref]: { variant: variant.ref, name: nameOf(row, variant), expected: stockOf(variant), value } }
+}
+const isShown = (ref: string) => rows.value.some(row => row.variants.some(variant => variant.ref === ref))
+const hidden = computed(() => typed.value.filter(({ variant }) => !isShown(variant)))
 const save = () => saving.act(async () => {
-  problems.value = Object.fromEntries(typed.value.filter(([, value]) => !Number.isInteger(value) || value! < 0).map(([ref]) => [ref, { key: 'errors.issue.not_count' as const }]))
+  problems.value = Object.fromEntries(typed.value.filter(({ value }) => !Number.isInteger(value) || value < 0).map(({ variant }) => [variant, { key: 'errors.issue.not_count' as const }]))
   if (Object.keys(problems.value).length) {
     await showFirstProblem()
     throw new FieldsNeedCare()
   }
-  const items = typed.value.flatMap(([variant, value]) => variants.value.has(variant)
-    ? [{ variant, expected: stockOf(variants.value.get(variant)!), counted: value! }]
-    : [])
+  const total = typed.value.length
   try {
-    const result = await operation('catalog.count-stock', { items })
-    result.variants.forEach(item => setStock(item.variant, item.stock))
-    done('panel.stock.counted.saved', { count: items.length })
-    stopCounting()
+    await saveCounts(typed.value, items => operation('catalog.count-stock', { items }), (variants) => {
+      const { ...rest } = counted.value
+      for (const item of variants) {
+        setStock(item.variant, item.stock)
+        const own = rest[item.variant]
+        if (own && own.value !== item.stock) rest[item.variant] = { ...own, expected: item.stock }
+        else Reflect.deleteProperty(rest, item.variant)
+      }
+      counted.value = rest
+    })
+    done('panel.stock.counted.saved', { count: total })
+    if (!typed.value.length) stopCounting()
   }
   catch (failure) {
     const { details } = apiFailure(failure)
     // Somebody sold or received this one meanwhile. Its new number appears, and nothing else that was typed is lost.
     if (details?.reason === 'stock_changed') {
-      setStock(String(details.variant), Number(details.stock))
-      problems.value = { [String(details.variant)]: describeFailure(failure) }
+      const [variant, now] = [String(details.variant), Number(details.stock)]
+      setStock(variant, now)
+      const item = counted.value[variant]
+      if (item) counted.value = { ...counted.value, [variant]: { ...item, expected: now } }
+      problems.value = { [variant]: describeFailure(failure) }
       await showFirstProblem()
     }
     throw failure
@@ -98,7 +114,7 @@ const save = () => saving.act(async () => {
       :text="t(counting ? 'panel.stock.counting.text' : 'panel.stock.intro')"
     >
       <button
-        v-if="can('catalog.write') && rows.length"
+        v-if="can('catalog.write') && (rows.length || counting)"
         class="button button-quiet"
         type="button"
         @click="counting ? stopCounting() : counting = true"
@@ -142,7 +158,7 @@ const save = () => saving.act(async () => {
     </div>
 
     <PanelFailed
-      v-if="error || !data"
+      v-if="(error || !data) && !counting"
       :error="error"
       @retry="refresh()"
     />
@@ -189,16 +205,16 @@ const save = () => saving.act(async () => {
               :problem="problems[variant.ref]"
             >
               <PanelNumberInput
-                :model-value="counted[variant.ref] ?? null"
+                :model-value="counted[variant.ref]?.value ?? null"
                 v-bind="field"
-                @update:model-value="counted = { ...counted, [variant.ref]: $event }"
+                @update:model-value="count(row, variant, $event)"
               />
             </PanelField>
             <button
               v-else
               class="button button-quiet"
               type="button"
-              :aria-label="`${t(can('catalog.write') ? 'panel.stock.change' : 'panel.stock.history')}: ${pick(row.title)} ${optionsText(row, variant)}`"
+              :aria-label="`${t(can('catalog.write') ? 'panel.stock.change' : 'panel.stock.history')}: ${nameOf(row, variant)}`"
               @click="adjusting = { row, variant }"
             >
               {{ t(can('catalog.write') ? 'panel.stock.change' : 'panel.stock.history') }}
@@ -216,6 +232,34 @@ const save = () => saving.act(async () => {
       >
         {{ t('panel.more') }}
       </button>
+      <section
+        v-if="counting && hidden.length"
+        class="card"
+      >
+        <h2>{{ t('panel.stock.counted.hidden') }}</h2>
+        <ul class="list">
+          <li
+            v-for="item in hidden"
+            :key="item.variant"
+            class="variant"
+          >
+            <span class="item-text"><bdi>{{ item.name }}</bdi></span>
+            <span class="badge count">{{ t('panel.stock.now', { count: number(stock[item.variant] ?? item.expected) }) }}</span>
+            <PanelField
+              v-slot="{ field }"
+              class="counted"
+              :label="t('panel.stock.counted')"
+              :problem="problems[item.variant]"
+            >
+              <PanelNumberInput
+                :model-value="item.value"
+                v-bind="field"
+                @update:model-value="counted = { ...counted, [item.variant]: { ...item, value: $event } }"
+              />
+            </PanelField>
+          </li>
+        </ul>
+      </section>
       <PanelSaveBar
         v-if="counting"
         :dirty="typed.length > 0"
@@ -229,7 +273,7 @@ const save = () => saving.act(async () => {
       v-if="adjusting"
       v-model="isAdjusting"
       :variant="adjusting.variant.ref"
-      :name="[pick(adjusting.row.title), optionsText(adjusting.row, adjusting.variant)].filter(Boolean).join('، ')"
+      :name="nameOf(adjusting.row, adjusting.variant)"
       :stock="stockOf(adjusting.variant)"
       @changed="setStock"
     />
@@ -237,6 +281,7 @@ const save = () => saving.act(async () => {
 </template>
 
 <style scoped>
+.product a { display: flex; align-items: center; min-block-size: 44px; }
 .panel .product { gap: 0.5rem; }
 .variant { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding-block: 0.5rem; }
 .panel .variant .item-text { flex: 1 1 7rem; }

@@ -27,6 +27,8 @@ function edit(person: Person | 'new') {
   Object.assign(form, person === 'new' ? { name: '', email: '', role: 'editor' } : { name: person.name, email: person.email, role: person.role })
   fields.value = {}
   problem.value = null
+  password = newPassword()
+  operation.forget()
   editing.value = person
 }
 
@@ -37,8 +39,12 @@ const showAccess = (name: string, email: string, password: string) => void (acce
   text: `${window.location.origin}/panel\n${t('panel.field.email')}: ${email}\n${t('panel.field.password')}: ${password}`,
 })
 const copied = ref(false)
-const copy = () => navigator.clipboard.writeText(access.value!.text).then(() => copied.value = true, () => copied.value = false)
+const copy = async () => void (copied.value = await copyText(access.value!.text))
 watch(access, () => copied.value = false)
+
+/** For the account that is being added or reset. It stays the same for another attempt. */
+let password = ''
+let resetting: { staff: string, password: string } | null = null
 
 const save = () => act(async () => {
   const target = editing.value
@@ -51,12 +57,14 @@ const save = () => act(async () => {
   if (Object.keys(fields.value).length) return showFirstProblem()
   try {
     if (target === 'new') {
-      const password = newPassword()
       const { name, email } = await operation('staff.create', { name: form.name, email: form.email.trim(), role, password })
       showAccess(name, email, password)
     }
     else {
-      await operation('staff.update', { staff: target.id, name: form.name, email: form.email.trim(), ...isSelf.value ? {} : { role } })
+      // Only what was changed here: this list may be old, and must not bring back a role that somebody else took away.
+      const next = { name: form.name.trim(), email: form.email.trim(), role }
+      const changes = Object.fromEntries((['name', 'email', 'role'] as const).filter(key => next[key] !== target[key]).map(key => [key, next[key]]))
+      if (Object.keys(changes).length) await operation('staff.update', { staff: target.id, ...changes })
       if (isSelf.value) me.value = { ...me.value!, name: form.name.trim() }
       done('panel.staff.saved', { name: form.name })
     }
@@ -76,10 +84,12 @@ async function resetPassword(person: Person) {
     lines: [{ key: 'panel.staff.reset.text' }],
     confirm: 'panel.staff.reset',
   })) return
-  const password = newPassword()
+  // The same one after a lost answer: it may be in use already.
+  if (resetting?.staff !== person.id) resetting = { staff: person.id, password: newPassword() }
   try {
-    await operation('staff.reset-password', { staff: person.id, password })
-    showAccess(person.name, person.email, password)
+    await operation('staff.reset-password', resetting)
+    showAccess(person.name, person.email, resetting.password)
+    resetting = null
   }
   catch (failure) {
     failed(failure)

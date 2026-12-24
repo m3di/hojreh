@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** After somebody else saved the same thing: says that nothing typed was lost, and what to look at before saving again. */
-defineProps<{ clash: string[] | null }>()
+const props = defineProps<{ clash: string[] | null, label?: (path: string) => string }>()
 const { t } = useLanguage()
 const { pathLabel } = useFieldText()
 </script>
@@ -18,7 +18,7 @@ const { pathLabel } = useFieldText()
         v-for="path in clash"
         :key="path"
       >
-        {{ pathLabel(path) }}
+        {{ (props.label ?? pathLabel)(path) }}
       </li>
     </ul>
   </div>

@@ -5,7 +5,8 @@ import type { OptionChoice, OptionValue } from '#shared/options'
 import { toSlug } from '#shared/search'
 import type { Translated } from '#shared/translated'
 import type { Problem } from '~/utils/failure'
-import { isEqual } from './values'
+import { isEqual, merge } from './values'
+import type { KeyedLists, Merged } from './values'
 
 export interface VariantForm {
   /** Absent for one that is not saved yet. */
@@ -116,6 +117,80 @@ export function removeValue(choices: Choices, optionKey: string, valueKey: strin
 /** Saved variants that the form no longer has, and that saving would delete with their stock history. */
 export const removedVariants = (before: VariantForm[], after: VariantForm[]) =>
   before.flatMap(({ ref }) => ref && !after.some(item => item.ref === ref) ? [ref] : [])
+
+// Merging
+
+const LISTS: KeyedLists = {
+  'options': (option: OptionChoice) => option.key,
+  'options.values': (value: OptionValue) => value.key,
+  'variants': (variant: VariantForm) => variant.ref ?? JSON.stringify(Object.entries(variant.options).toSorted()),
+  'categories': String,
+  'media': String,
+}
+
+/** Gives variants that were not saved yet the reference that they have by now, by what they are. */
+function withRefs(list: VariantForm[], saved: VariantForm[]): VariantForm[] {
+  const free = new Set(saved.filter(({ ref }) => !list.some(item => item.ref === ref)))
+  const take = (fits: (item: VariantForm) => boolean) => {
+    const found = [...free].find(fits)
+    if (found) free.delete(found)
+    return found
+  }
+  const exact = list.map(variant => variant.ref ? undefined : take(item => isEqual(item.options, variant.options)))
+  return list.map((variant, index) => {
+    if (variant.ref) return variant
+    // It may have got one more option since it was sent.
+    const found = exact[index] ?? take(item => Object.entries(item.options).every(([key, value]) => variant.options[key] === value))
+    return found ? { ...variant, ref: found.ref, stock: null } : variant
+  })
+}
+
+/** Every variant with exactly one value of every option, or null when that would lose one that the other person has. */
+function fitVariants(options: OptionChoice[], variants: VariantForm[]): VariantForm[] | null {
+  const used = options.filter(option => option.values.length)
+  const isValue = (option: OptionChoice, key: string | undefined) => option.values.some(value => value.key === key)
+  const fitted = variants.flatMap((variant) => {
+    const known = Object.fromEntries(used.flatMap(({ key }) => key in variant.options ? [[key, variant.options[key]!]] : []))
+    if (used.some(option => option.key in known && !isValue(option, known[option.key]))) return variant.ref ? [null] : []
+    let results = [{ ...variant, options: known }]
+    for (const { key, values } of used.filter(option => !(option.key in known))) {
+      // A saved one can only become one of them.
+      results = results.flatMap(item => (item.ref ? values.slice(0, 1) : values).map(value => ({ ...item, options: { ...item.options, [key]: value.key } })))
+    }
+    return results
+  })
+  if (fitted.includes(null)) return null
+  const kept = withoutRepeats(used, fitted as VariantForm[])
+  return kept.filter(item => item.ref).length === variants.filter(item => item.ref).length ? inOrder(used, kept) : null
+}
+
+/**
+ * Puts what I changed on top of what somebody else saved. Variants have a stock history that goes with them, so one
+ * disappears only if a person removed it, and never because the other did not know of it.
+ */
+export function mergeProduct(original: ProductForm, mine: ProductForm, theirs: ProductForm): Merged<ProductForm> {
+  const old = { ...original, variants: withRefs(original.variants, theirs.variants) }
+  const own = { ...mine, variants: withRefs(mine.variants, theirs.variants).map((variant) => {
+    const other = theirs.variants.find(({ ref }) => ref && ref === variant.ref)
+    // Both added the same one: what I left empty is theirs.
+    return !other || old.variants.some(({ ref }) => ref === variant.ref)
+      ? variant
+      : {
+          ...variant,
+          price: variant.price ?? other.price, compareAtPrice: variant.compareAtPrice ?? other.compareAtPrice,
+          sku: variant.sku || other.sku, image: variant.image ?? other.image,
+        }
+  }) }
+  const { doc, clash } = merge(old, own, theirs, LISTS)
+  const variants = fitVariants(doc.options, doc.variants)
+  if (variants?.length) return { doc: { ...doc, variants }, clash }
+  // Such as one who removed the colors while the other added one. Their choices stay, with what I changed in them.
+  const edited = theirs.variants.map((variant) => {
+    const [before, after] = [old, own].map(({ variants }) => variants.find(({ ref }) => ref === variant.ref))
+    return before && after ? { ...merge(before, after, variant).doc, options: variant.options } : variant
+  })
+  return { doc: { ...doc, options: theirs.options, variants: edited }, clash: [...new Set(['options', ...clash])] }
+}
 
 // Checking and sending
 

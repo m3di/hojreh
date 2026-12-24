@@ -38,16 +38,16 @@ export function useDraft() {
   }
 }
 
-/** Opens the shop with the draft in a new tab. Returns the link, which also works for somebody else for a day. */
+/** Opens the shop with the draft in a new tab, or the draft of one page. Returns the link, which also works for somebody else for a day. */
 export function useDraftPreview() {
   const operation = useOperation()
   const { language } = useLanguage()
   const shop = useShop()
-  return async () => {
+  return async (pageRef?: string) => {
     // Opened before waiting for the server: browsers block windows that open later.
     const page = window.open('', '_blank')
     try {
-      const { url } = await operation('theme.preview', { language: shop.value.settings.languages.enabled.includes(language.value) ? language.value : undefined })
+      const { url } = await operation('theme.preview', { language: shop.value.settings.languages.enabled.includes(language.value) ? language.value : undefined, page: pageRef })
       if (page) page.location.href = url
       else await navigateTo(url, { external: true })
       return url

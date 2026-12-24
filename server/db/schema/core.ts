@@ -58,3 +58,14 @@ export const driverSettings = pgTable('driver_settings', {
   settings: jsonb('settings').$type<Record<string, unknown>>().notNull(),
   updatedAt: at('updated_at').notNull().defaultNow(),
 }, table => [primaryKey({ columns: [table.kind, table.driver] })])
+
+/** Writes that were sent with a request id. See `server/operations/request-id.ts`. */
+export const requests = pgTable('requests', {
+  owner: text('owner').notNull(),
+  id: text('id').notNull(),
+  operation: text('operation').notNull(),
+  input: text('input').notNull(),
+  result: jsonb('result'),
+  withheld: boolean('withheld').notNull().default(false),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, table => [primaryKey({ columns: [table.owner, table.id] }), index('requests_created_at_idx').on(table.createdAt)])

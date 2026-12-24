@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addOption, addValue, checkProduct, emptyProduct, explainProductFailure, removedVariants, removeOption, removeValue, toCreateInput, toSaveInput } from '../../app/forms/product'
-import type { ProductForm } from '../../app/forms/product'
+import { addOption, addValue, checkProduct, emptyProduct, explainProductFailure, mergeProduct, removedVariants, removeOption, removeValue, toCreateInput, toSaveInput } from '../../app/forms/product'
+import type { ProductForm, VariantForm } from '../../app/forms/product'
 
 const color = { key: 'color', name: { en: 'Color' } }
 const size = { key: 'size', name: { en: 'Size' } }
@@ -63,5 +63,63 @@ describe('the product form', () => {
     expect(explainProductFailure({ reason: 'sku_taken', sku: 'bag', usedBy: 'P-2' }, {}, form)).toHaveProperty(['variants.0.sku'])
     expect(explainProductFailure({ reason: 'slug_taken', slug: 'my-bag', usedBy: 'P-2' }, {}, form)).toHaveProperty(['slug.en'])
     expect(explainProductFailure(undefined, { 'choices.variants.0.price': { key: 'errors.issue.other' } }, form)).toHaveProperty(['variants.0.price'])
+  })
+})
+
+describe('two people at one product', () => {
+  const saved = (ref: string, options: Record<string, string>, more: Partial<VariantForm> = {}): VariantForm => ({ ...emptyProduct().variants[0]!, ref, options, price: 1000, ...more })
+  const base = (): ProductForm => ({
+    ...filled(), options: [{ ...color, values: [value('red'), value('blue')] }], variants: [saved('V-1', { color: 'red' }), saved('V-2', { color: 'blue' })],
+  })
+  const withGreen = (): ProductForm => ({
+    ...base(), options: [{ ...color, values: [value('red'), value('blue'), value('green')] }], variants: [...base().variants, saved('V-3', { color: 'green' })],
+  })
+  const refs = ({ doc }: { doc: ProductForm }) => doc.variants.map(({ ref }) => ref)
+
+  it('never removes a variant that the other person added', () => {
+    const mine = base()
+    mine.variants[0]!.price = 5000
+    const merged = mergeProduct(base(), mine, withGreen())
+    expect(merged.clash).toEqual([])
+    expect(merged.doc.variants).toMatchObject([{ ref: 'V-1', price: 5000 }, { ref: 'V-2' }, { ref: 'V-3' }])
+    expect(toSaveInput('P-1', 2, withGreen(), merged.doc).choices).toMatchObject({ remove: [], variants: [{ variant: 'V-1', price: 5000 }, { variant: 'V-2' }, { variant: 'V-3' }] })
+  })
+
+  it('removes only what this person removed', () => {
+    const mine = { ...base(), ...removeValue(base(), 'color', 'blue') }
+    const merged = mergeProduct(base(), mine, withGreen())
+    expect(refs(merged)).toEqual(['V-1', 'V-3'])
+    expect(toSaveInput('P-1', 2, withGreen(), merged.doc).choices?.remove).toEqual(['V-2'])
+  })
+
+  it('keeps their variants when both cannot be had, and says so', () => {
+    const mine = { ...base(), ...removeOption(base(), 'color') }
+    mine.variants[0]!.price = 7000
+    const merged = mergeProduct(base(), mine, withGreen())
+    expect(refs(merged)).toEqual(['V-1', 'V-2', 'V-3'])
+    expect(merged.doc.variants[0]).toMatchObject({ options: { color: 'red' }, price: 7000 })
+    expect(merged.clash).toContain('options')
+  })
+
+  it('names the variant that both changed', () => {
+    const [mine, theirs] = [base(), base()]
+    mine.variants[1]!.price = 5000
+    theirs.variants[1]!.price = 6000
+    expect(mergeProduct(base(), mine, theirs)).toMatchObject({ clash: ['variants.V-2.price'], doc: { variants: [{}, { price: 5000 }] } })
+  })
+
+  it('gives a new option of mine to a variant they added', () => {
+    const mine = { ...base(), ...addValue(addOption(base(), size), 'size', value('s')) }
+    const merged = mergeProduct(base(), mine, withGreen())
+    expect(merged.doc.variants.map(({ ref, options }) => [ref, options.size])).toEqual([['V-1', 's'], ['V-2', 's'], ['V-3', 's']])
+  })
+
+  it('knows a variant again that got its reference while something else was typed', () => {
+    const sent = { ...base(), ...addValue(base(), 'color', value('green')) }
+    const typed = structuredClone(sent)
+    typed.title.fa = 'کیف بزرگ'
+    typed.variants[2]!.sku = 'GREEN'
+    const merged = mergeProduct(sent, typed, withGreen())
+    expect(merged).toMatchObject({ clash: [], doc: { title: { fa: 'کیف بزرگ' }, variants: [{ ref: 'V-1' }, { ref: 'V-2' }, { ref: 'V-3', sku: 'GREEN', stock: null }] } })
   })
 })

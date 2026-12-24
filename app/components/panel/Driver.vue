@@ -15,7 +15,7 @@ const text = useFieldText()
 const { done } = useToast()
 const { confirm } = useConfirm()
 
-interface DriverForm { enabled: boolean, settings: Record<string, unknown>, secrets: Record<string, string> }
+interface DriverForm { enabled: boolean, settings: Record<string, unknown>, /** Empty: as it is. Null: to be removed. */ secrets: Record<string, string | null> }
 const all = readForm(props.driver.settingsSchema as JsonSchema)
 const secretFields = all.fields.filter(field => props.driver.secretFields.includes(field.key))
 const form = { ...all, fields: all.fields.filter(field => !props.driver.secretFields.includes(field.key)) }
@@ -36,19 +36,19 @@ const { form: doc, original, dirty, busy, problem, problems, submit, discard } =
     ...faultProblems(findFaults(form, toInput(form, settings)), 'settings'),
     // It may be switched off half filled in, but not on.
     ...enabled
-      ? Object.fromEntries(secretFields.filter(field => !field.optional && !secrets[field.key] && !stored.value.includes(field.key))
+      ? Object.fromEntries(secretFields.filter(field => !field.optional && !secrets[field.key] && (secrets[field.key] === null || !stored.value.includes(field.key)))
           .map(field => [`secrets.${field.key}`, { key: 'errors.issue.required' as const }]))
       : {},
   }),
   explain: error => Object.fromEntries(Object.entries(fieldProblems(error))
     .map(([path, value]) => [`${props.driver.secretFields.includes(path) ? 'secrets' : 'settings'}.${path}`, value])),
   async save(patch, _revision, value) {
-    const secrets = Object.fromEntries(Object.entries(value.secrets).filter(([, secret]) => secret))
+    const secrets = Object.fromEntries(Object.entries(value.secrets).filter(([, secret]) => secret !== ''))
     const { kind, id } = props.driver
     const saved = await operation('drivers.configure', {
       kind, id, ...props.driver.alwaysOn ? {} : { enabled: value.enabled }, patch: { ...patch.settings as object, ...secrets },
     } as OperationInput<'drivers.configure'>)
-    stored.value = [...new Set([...stored.value, ...Object.keys(secrets)])]
+    stored.value = [...new Set([...stored.value, ...Object.keys(secrets)])].filter(key => secrets[key] !== null)
     done('panel.drivers.saved', { name: pick(props.driver.name) })
     return { doc: { ...value, settings: { ...value.settings, ...saved.settings }, secrets: noSecrets() }, revision: 0 }
   },
@@ -107,7 +107,7 @@ async function save() {
       :key="field.key"
       v-slot="{ field: bind }"
       :label="text.label(field, scope)"
-      :hint="t(stored.includes(field.key) ? 'panel.drivers.secret.stored' : 'panel.drivers.secret.empty')"
+      :hint="t(doc.secrets[field.key] === null ? 'panel.drivers.secret.removed' : stored.includes(field.key) ? 'panel.drivers.secret.stored' : 'panel.drivers.secret.empty')"
       :problem="problems[`secrets.${field.key}`]"
     >
       <input
@@ -116,7 +116,16 @@ async function save() {
         type="password"
         autocomplete="off"
         dir="ltr"
+        :disabled="doc.secrets[field.key] === null"
       >
+      <button
+        v-if="stored.includes(field.key) && !doc.secrets[field.key]"
+        class="button-link remove"
+        type="button"
+        @click="doc.secrets[field.key] = doc.secrets[field.key] === null ? '' : null"
+      >
+        {{ t(doc.secrets[field.key] === null ? 'panel.drivers.secret.keep' : 'panel.drivers.secret.remove') }}
+      </button>
     </PanelField>
     <template v-if="!driver.alwaysOn || all.fields.length">
       <FormError :message="problem" />
@@ -139,3 +148,7 @@ async function save() {
     </template>
   </form>
 </template>
+
+<style scoped>
+.remove { justify-self: start; }
+</style>

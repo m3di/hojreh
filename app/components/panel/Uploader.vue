@@ -45,10 +45,15 @@ const stateText = (upload: MediaUpload) => {
 }
 const failure = (upload: MediaUpload) => describeFailure(upload.error)
 
-const size = reactive<{ width: number | null, height: number | null }>({ width: null, height: null })
+interface Size { width: number | null, height: number | null }
+/** By upload: two videos can ask at once. */
+const sizes = ref<Record<number, Size>>({})
+const sizeOf = (id: number): Size => sizes.value[id] ?? { width: null, height: null }
+const setSize = (id: number, change: Partial<Size>) => void (sizes.value = { ...sizes.value, [id]: { ...sizeOf(id), ...change } })
 const isSize = (value: number | null): value is number => value !== null && Number.isInteger(value) && value >= 16
 function sendSize(id: number) {
-  if (isSize(size.width) && isSize(size.height)) uploads?.queue.retry(id, { width: size.width, height: size.height })
+  const { width, height } = sizeOf(id)
+  if (isSize(width) && isSize(height)) uploads?.queue.retry(id, { width, height })
 }
 
 const link = ref('')
@@ -115,8 +120,9 @@ const importLink = () => act(async () => {
                 :label="t('panel.upload.width')"
               >
                 <PanelNumberInput
-                  v-model="size.width"
+                  :model-value="sizeOf(upload.id).width"
                   v-bind="field"
+                  @update:model-value="setSize(upload.id, { width: $event })"
                 />
               </PanelField>
               <PanelField
@@ -124,14 +130,15 @@ const importLink = () => act(async () => {
                 :label="t('panel.upload.height')"
               >
                 <PanelNumberInput
-                  v-model="size.height"
+                  :model-value="sizeOf(upload.id).height"
                   v-bind="field"
+                  @update:model-value="setSize(upload.id, { height: $event })"
                 />
               </PanelField>
             </div>
             <button
               class="button"
-              :disabled="!isSize(size.width) || !isSize(size.height)"
+              :disabled="!isSize(sizeOf(upload.id).width) || !isSize(sizeOf(upload.id).height)"
             >
               {{ t('panel.upload.send') }}
             </button>

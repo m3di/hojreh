@@ -88,7 +88,10 @@ export const changePassword = defineOperation({
       throw new OperationError('invalid_input', 'The present password is wrong', { reason: 'wrong_password' })
     }
     attempts.reset(staffId)
-    await ctx.db.update(staff).set({ passwordHash }).where(eq(staff.id, staffId))
+    // Only the password that was checked. An owner may have replaced it since, and theirs must win.
+    const changed = await ctx.db.update(staff).set({ passwordHash })
+      .where(and(eq(staff.id, staffId), eq(staff.passwordHash, row.passwordHash))).returning({ id: staff.id })
+    if (!changed.length) throw new OperationError('conflict', 'The password was changed in the meantime', { reason: 'password_replaced' })
     const sessionsEnded = await endSessions(ctx, staffId, session)
     ctx.audit({ target: `staff/${staffId}`, after: { passwordChanged: true, sessionsEnded } })
     return { sessionsEnded }

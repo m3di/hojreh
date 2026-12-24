@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { generatePalette } from '#shared/theme/palette'
-import type { PaletteInput } from '#shared/theme/palette'
 
 definePageMeta({ layout: 'panel', middleware: 'staff' })
 
@@ -14,24 +13,19 @@ const { changed, putBack } = useDraft()
 const { busy, problem, act } = useAction()
 useHead({ title: () => t('panel.theme.title') })
 
-interface Preset { id: string, name: string, description: string, style?: { palette?: Partial<PaletteInput> } }
-
-/** Ready-made looks. A release without them answers that there is no such operation, and the page leaves them out. */
-const listPresets = () => operation('theme.list-presets' as never, {} as never)
-  .then(result => (result as { presets: Preset[] }).presets, () => [])
-
 const { data: compared } = await useDraftChanges()
-const { data: presets } = await useAsyncData('panel-theme-presets', listPresets, { deep: false })
+const { data: presets } = await useAsyncData('panel-theme-presets', () => operation('theme.list-presets', {}).then(({ presets }) => presets), { deep: false })
+type Preset = NonNullable<typeof presets.value>[number]
 
 const colorsOf = ({ style }: Preset) => {
-  const { light } = generatePalette({ brand: '#1a6b5c', accent: null, neutral: 'neutral', overrides: { light: {}, dark: {} }, ...style?.palette })
+  const { light } = generatePalette({ accent: null, overrides: { light: {}, dark: {} }, ...style.palette })
   return [light.primary, light['accent-soft'], light.surface]
 }
 
 const keepColors = ref(false)
 const applyPreset = (preset: Preset) => act(async () => {
   const before = await operation('theme.get-draft', {})
-  const after = await operation('theme.apply-preset' as never, { preset: preset.id, keepColors: keepColors.value, expectedRevision: before.revision } as never) as typeof before
+  const after = await operation('theme.apply-preset', { preset: preset.id, keepColors: keepColors.value, expectedRevision: before.revision })
   await changed()
   done('panel.theme.preset.applied', { name: text.option('preset', preset.id) }, () => putBack(before.theme, after))
 })

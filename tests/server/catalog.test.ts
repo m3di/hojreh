@@ -167,6 +167,11 @@ describe('products', () => {
     }
     expect((await run(listProducts, { query: '!!' }, EDITOR)).total).toBe(0)
     expect((await run(listProducts, { category: top, missingLanguage: 'fa' }, EDITOR)).total).toBe(1)
+    const named = await run(createProduct, { title: { fa: 'فقط نام' }, variants: [{ price: 1 }] }, EDITOR)
+    const missing = async (missingText?: 'title' | 'description') =>
+      (await run(listProducts, { query: named.ref, missingLanguage: 'fa', missingText }, EDITOR)).total
+    expect([await missing(), await missing('description'), await missing('title')]).toEqual([1, 1, 0])
+    await run(deleteProduct, { product: named.ref }, EDITOR)
     const first = await run(listProducts, { limit: 2 }, EDITOR)
     const second = await run(listProducts, { limit: 2, before: first.next }, EDITOR)
     expect(new Set([...first.products, ...second.products].map(item => item.ref)).size).toBe(4)

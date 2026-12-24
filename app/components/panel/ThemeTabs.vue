@@ -11,6 +11,7 @@ const { t } = useLanguage()
         { to: '/panel/theme/style', label: t('panel.theme.style') },
         { to: '/panel/theme/layout', label: t('panel.theme.layout') },
         { to: '/panel/theme/home', label: t('panel.theme.home') },
+        { to: '/panel/theme/links', label: t('panel.theme.links') },
         { to: '/panel/theme/versions', label: t('panel.theme.versions') },
       ]"
     />

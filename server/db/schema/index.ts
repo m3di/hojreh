@@ -5,6 +5,7 @@
 export * from './core'
 export * from './theme'
 export * from './catalog'
+export * from './pages'
 export * from './media'
 export * from './mcp'
 export * from './orders'

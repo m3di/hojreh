@@ -21,6 +21,7 @@ defineProps<{ form: GroupField, scope: string, problems?: Record<string, Problem
         :problems="problems"
         :path="path ? `${path}.${field.key}` : field.key"
         :hide="hide"
+        :beside="model"
         @update:model-value="model = { ...model, [field.key]: $event }"
       />
     </template>

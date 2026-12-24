@@ -18,6 +18,7 @@ useHead({ title: () => t('panel.products.title') })
 type Input = OperationInput<'catalog.list-products'>
 const STATUSES = ['active', 'draft', 'archived'] as const
 const STOCKS = ['out', 'low'] as const
+const MISSING = ['title', 'description'] as const
 
 /** The filters live in the address, so that going back to the list finds it as it was. */
 const text = (name: string) => typeof route.query[name] === 'string' ? route.query[name] : ''
@@ -28,6 +29,7 @@ const filters = computed<Input>(() => ({
   category: /^C-\d+$/.test(text('category')) ? text('category') : undefined,
   stock: oneOf(STOCKS, text('stock')),
   missingLanguage: oneOf(shop.value.settings.languages.enabled, text('missing')),
+  missingText: text('missing') ? oneOf(MISSING, text('part')) : undefined,
 }))
 const isFiltered = computed(() => Object.values(filters.value).some(Boolean))
 const set = (name: string, value: string) => router.replace({ query: { ...route.query, [name]: value || undefined } })
@@ -151,6 +153,23 @@ const priceText = ({ price: { from, to } }: ProductRow) => {
                 :key="code"
                 :value="code"
               >{{ t('panel.products.missing.in', { language: LANGUAGES[code].name }) }}</option>
+            </select>
+          </label>
+          <label
+            v-if="filters.missingLanguage"
+            class="field"
+          >
+            <span class="field-label">{{ t('panel.products.missing.part') }}</span>
+            <select
+              :value="filters.missingText ?? ''"
+              @change="set('part', ($event.target as HTMLSelectElement).value)"
+            >
+              <option value="">{{ t('panel.products.missing.any') }}</option>
+              <option
+                v-for="value in MISSING"
+                :key="value"
+                :value="value"
+              >{{ t(`panel.field.${value}`) }}</option>
             </select>
           </label>
         </div>

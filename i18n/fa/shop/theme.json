@@ -1,1 +1,6 @@
-{}
+{
+  "shop.links": "بیشتر بدانید",
+  "shop.contact": "تماس با ما",
+  "shop.contact.phone": "تلفن",
+  "shop.preview.emptySection": "بخش {reference} چیزی برای نمایش ندارد. بازدیدکنندگان آن را نمی‌بینند."
+}

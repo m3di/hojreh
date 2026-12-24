@@ -13,5 +13,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 - Media: uploads and imports from an address, with responsive images free of hidden data
 - Admin panel for phone and desktop in Persian and English: overview with first steps, products, categories, stock,
   bulk prices, media library, theme editor with preview and versions, settings, staff and accounts, driver settings
+- Panel pages for the shop's own pages and for the links in the header and footer
+- A change that is sent again after its answer got lost is done once
 - MCP endpoint with OAuth and personal tokens, approvals, connections and activity in the panel, theme previews,
   tools for the header and single sections, a guided setup prompt, and friction reports
+- Storefront: homepage sections, product lists with filters, category, product and search pages, a category menu,
+  the shop's description and contact details, every header combination, four ready-made looks, pages of the shop's own, links in the header and footer, and addresses, structured data and sitemaps for search engines

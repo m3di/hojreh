@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { onlyFields } from '~/forms/fields'
+
 definePageMeta({ layout: 'panel', middleware: 'staff' })
 
 const { t } = useLanguage()
@@ -22,7 +24,7 @@ const { data: draft, error: draftError, refresh: refreshDraft } = await useAsync
       v-else
       part="variants"
       :start="draft"
-      :form="forms.variants"
+      :form="onlyFields(forms.variants, key => !/Links$/.test(key))"
     />
   </div>
 </template>

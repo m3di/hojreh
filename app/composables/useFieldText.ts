@@ -19,8 +19,10 @@ export function useFieldText() {
   const label = (field: Pick<Field, 'key' | 'path'>, scope: string) =>
     find(`panel.field.${scope}.${field.path}`, `panel.field.${field.key}`) ?? humanize(field.key)
 
+  /** Descriptions are written for agents, so they only help out with fields that nobody wrote a text for, such as a driver's. */
   const hint = (field: Pick<Field, 'key' | 'path' | 'description'>, scope: string) =>
-    find(`panel.hint.${scope}.${field.path}`, `panel.hint.${field.key}`) ?? (language.value === 'en' ? field.description ?? null : null)
+    find(`panel.hint.${scope}.${field.path}`, `panel.hint.${field.key}`)
+    ?? (language.value === 'en' && !find(`panel.field.${scope}.${field.path}`, `panel.field.${field.key}`) ? field.description ?? null : null)
 
   const option = (key: string, value: string) => find(`panel.option.${key}.${value}`, `panel.option.${value}`) ?? humanize(value)
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { LANGUAGES } from '#shared/languages'
-import { findByLabel, keyFromLabel, knownOptions, COMMON_OPTIONS } from '#shared/options'
+import { findByLabel, knownOptions, newKey, COMMON_OPTIONS } from '#shared/options'
 import type { OptionChoice, OptionValue } from '#shared/options'
 import type { Translated } from '#shared/translated'
 import { addOption, addValue, removedVariants, removeOption, removeValue } from '~/forms/product'
@@ -20,18 +20,26 @@ const known = computed(() => knownOptions((used.value?.options ?? []) as OptionC
 const unused = computed(() => known.value.filter(option => !model.value.options.some(({ key }) => key === option.key)))
 
 const ownName = ref<string | null>(null)
+/** Where a name was typed that is there already: the key of the option, or empty for the option itself. */
+const repeated = ref<string | null>(null)
+const repeatedProblem = (key: string) => repeated.value === key ? { key: 'panel.options.repeated' as const } : null
 function addOwn() {
   const text = ownName.value?.trim()
   if (!text) return
   const found = findByLabel(known.value, text, option => option.name)
   const name: Translated = found?.name ?? { [current.value]: text }
-  const key = found?.key ?? keyFromLabel(name)
-  if (key) model.value = addOption(model.value, { key, name })
+  const key = found?.key ?? newKey(name, known.value.map(option => option.key))
+  if (model.value.options.some(option => option.key === key)) return void (repeated.value = '')
+  model.value = addOption(model.value, { key, name })
   ownName.value = null
 }
 
 const valuesOf = (option: OptionChoice) => (known.value.find(({ key }) => key === option.key)?.values ?? [])
   .filter(value => !option.values.some(({ key }) => key === value.key))
+/** A few are enough to see what this is. All fifteen colors would fill a phone. */
+const FEW = 5
+const shownAll = ref<string[]>([])
+const suggested = (option: OptionChoice) => shownAll.value.includes(option.key) ? valuesOf(option) : valuesOf(option).slice(0, FEW)
 const typed = reactive<Record<string, string>>({})
 const isColor = (option: OptionChoice) => option.key === 'color' || option.values.some(value => value.swatch)
 
@@ -40,8 +48,9 @@ function addTyped(option: OptionChoice) {
   if (!text) return
   const found = findByLabel([...option.values, ...valuesOf(option)], text, value => value.label)
   const label: Translated = { [current.value]: text }
-  const key = found?.key ?? keyFromLabel(label)
-  if (key) model.value = addValue(model.value, option.key, found ?? { key, label, ...isColor(option) ? { swatch: '#888888' } : {} })
+  if (found && option.values.some(({ key }) => key === found.key)) return void (repeated.value = option.key)
+  const taken = [...option.values, ...valuesOf(option)].map(({ key }) => key)
+  model.value = addValue(model.value, option.key, found ?? { key: newKey(label, taken), label, ...isColor(option) ? { swatch: '#888888' } : {} })
   typed[option.key] = ''
 }
 
@@ -132,7 +141,7 @@ const COMMON = COMMON_OPTIONS.map(option => option.key)
         class="row"
       >
         <button
-          v-for="value in valuesOf(option)"
+          v-for="value in suggested(option)"
           :key="value.key"
           type="button"
           class="suggestion"
@@ -149,6 +158,14 @@ const COMMON = COMMON_OPTIONS.map(option => option.key)
           />
           {{ pick(value.label) }}
         </button>
+        <button
+          v-if="suggested(option).length < valuesOf(option).length"
+          type="button"
+          class="button-link"
+          @click="shownAll = [...shownAll, option.key]"
+        >
+          {{ t('panel.options.suggestions', { count: valuesOf(option).length - suggested(option).length }) }}
+        </button>
       </div>
       <div class="row">
         <input
@@ -158,6 +175,7 @@ const COMMON = COMMON_OPTIONS.map(option => option.key)
           :lang="current"
           :aria-label="t('panel.options.value.add')"
           :placeholder="t(isColor(option) ? 'panel.options.color.other' : 'panel.options.value.example')"
+          @input="repeated = null"
           @keydown.enter.prevent="addTyped(option)"
         >
         <button
@@ -169,6 +187,7 @@ const COMMON = COMMON_OPTIONS.map(option => option.key)
           {{ t('panel.add') }}
         </button>
       </div>
+      <FormError :message="repeatedProblem(option.key)" />
       <button
         class="button-link"
         type="button"
@@ -206,6 +225,7 @@ const COMMON = COMMON_OPTIONS.map(option => option.key)
           maxlength="80"
           :aria-label="t('panel.options.name')"
           :placeholder="t('panel.options.name.example')"
+          @input="repeated = null"
           @keydown.enter.prevent="addOwn"
         >
         <button
@@ -218,6 +238,7 @@ const COMMON = COMMON_OPTIONS.map(option => option.key)
         </button>
       </template>
     </div>
+    <FormError :message="repeatedProblem('')" />
   </div>
 </template>
 

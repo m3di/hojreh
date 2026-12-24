@@ -39,7 +39,7 @@ const decide = (reference: string, verb: 'approve' | 'reject') => act(async () =
 })
 
 const preview = useDraftPreview()
-const openPreview = () => act(preview)
+const openPreview = ({ changes }: { changes: { target: string }[] }) => act(() => preview(changes.map(({ target }) => /^T-\d+/.exec(target)?.[0]).find(Boolean)))
 
 const { actorName, operationName } = useActivityText()
 /** Operations without a name in the panel's languages are described in English. */
@@ -115,11 +115,11 @@ const statusText = (status: string) => t(`panel.approvals.status.${status}` as M
               </button>
             </template>
             <button
-              v-if="item.operation === 'theme.publish' && can('theme.write')"
+              v-if="['theme.publish', 'pages.publish'].includes(item.operation) && can('theme.write')"
               class="button button-quiet"
               type="button"
               :disabled="busy"
-              @click="openPreview"
+              @click="openPreview(item)"
             >
               {{ t('panel.approvals.preview') }}
             </button>

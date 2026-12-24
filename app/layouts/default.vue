@@ -1,17 +1,39 @@
 <script setup lang="ts">
 const shop = useShop()
+const { t } = useLanguage()
 </script>
 
+<!-- What the theme changes beyond colors and sizes is read from the attributes in base.css. -->
 <template>
-  <div class="shop">
+  <div
+    class="shop"
+    :data-buttons="shop.style.buttons"
+    :data-edge="shop.style.bandEdge"
+    :data-tabs="shop.variants.mobileBar === 'tabs'"
+  >
+    <a
+      class="skip-link"
+      href="#main"
+    >{{ t('shop.skip') }}</a>
+    <NuxtRouteAnnouncer />
+    <NuxtLoadingIndicator
+      color="var(--color-primary-text)"
+      :throttle="150"
+    />
     <PreviewBanner v-if="shop.preview" />
     <ShopHeader />
-    <main class="page">
+    <main
+      id="main"
+      tabindex="-1"
+    >
       <slot />
     </main>
+    <ShopFooter />
   </div>
 </template>
 
 <style scoped>
-.page { padding: var(--space); max-inline-size: 72rem; margin-inline: auto; }
+.shop { display: flex; flex-direction: column; min-block-size: 100dvh; }
+main { flex: 1; min-inline-size: 0; }
+main:focus { outline: none; }
 </style>

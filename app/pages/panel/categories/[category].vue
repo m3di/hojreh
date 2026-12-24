@@ -39,24 +39,26 @@ const empty = (): CategoryForm => ({ name: {}, description: {}, slug: {}, seoTit
 const TEXTS = ['name', 'description', 'slug', 'seoTitle', 'seoDescription'] as const
 const filled = (text: Translated) => Object.fromEntries(Object.entries(text).flatMap(([code, value]) => value?.trim() ? [[code, value.trim()]] : [])) as Translated
 
-const created = ref<string | null>(null)
-const { form, original, dirty, busy, problem, problems, clash, submit, discard } = useEditor<CategoryForm>({
+const target = ref(ref_)
+const { isNew: isUnsaved, form, original, dirty, busy, problem, problems, clash, submit, discard } = useEditor<CategoryForm>({
   start: data.value ? read(data.value) : { doc: empty(), revision: 0 },
-  load: async () => read(await operation('catalog.get-category', { category: ref_ })),
+  load: async () => read(await operation('catalog.get-category', { category: target.value })),
   clean: doc => ({ ...doc, ...Object.fromEntries(TEXTS.map(name => [name, filled(doc[name])])) }),
   check: ({ name }): Record<string, Problem> => Object.keys(filled(name)).length ? {} : { name: { key: 'errors.issue.name_needed' } },
   explain(failure): Record<string, Problem> {
     const { details } = apiFailure(failure)
     return details?.reason === 'slug_taken' ? { slug: describeFailure(failure) } : {}
   },
-  async save(patch, revision, doc) {
-    if (isNew) {
+  create: !isNew
+    ? undefined
+    : async (doc) => {
       const view = await operation('catalog.create-category', doc)
-      created.value = view.ref
-      return { doc, revision: view.revision }
-    }
-    const view = await operation('catalog.update-category', { category: ref_, expectedRevision: revision, ...patch } as OperationInput<'catalog.update-category'>)
-    done('panel.category.saved')
+      target.value = view.ref
+      return read(view)
+    },
+  async save(patch, revision) {
+    const view = await operation('catalog.update-category', { category: target.value, expectedRevision: revision, ...patch } as OperationInput<'catalog.update-category'>)
+    if (!isNew) done('panel.category.saved')
     await refreshTree()
     return read(view)
   },
@@ -66,7 +68,7 @@ useHead({ title: () => title.value })
 
 async function save() {
   await submit()
-  if (!created.value) return
+  if (!isNew || isUnsaved.value || dirty.value) return
   done('panel.category.created', { name: pick(form.value.name) })
   await navigateTo('/panel/categories')
 }
@@ -112,7 +114,6 @@ async function remove() {
         class="badge"
       ><bdi>{{ ref_ }}</bdi></span>
     </PanelHeader>
-    <PanelConflict :clash="clash" />
 
     <section class="card">
       <PanelContentLanguage :texts="[form.name, form.description]" />
@@ -202,6 +203,7 @@ async function remove() {
       :dirty="dirty"
       :busy="busy"
       :problem="problem"
+      :clash="clash"
       :label="isNew ? t('panel.category.create') : undefined"
       @discard="discard"
     />

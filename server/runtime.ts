@@ -34,7 +34,7 @@ export const getPool = () => current().pool
 export const getSecretBox = () => current().secretBox
 
 /** Runs an operation on the server's database. This is what routes, MCP tools and jobs call. */
-export const runOperation: RunOperation = (operation, input, actor) => current().run(operation, input, actor)
+export const runOperation: RunOperation = (...args) => current().run(...args)
 
 /** A configured driver, or null when it is unknown, disabled or incomplete. */
 export function getDriver<Kind extends DriverKind>(kind: Kind, id: string) {

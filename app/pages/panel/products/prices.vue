@@ -46,7 +46,11 @@ const preview = shallowRef<Preview | null>(null)
 // What was looked at must be what is done.
 watch(input, () => void (preview.value = null))
 
-const look = () => act(async () => void (preview.value = await operation('catalog.preview-prices', input.value)))
+const look = () => act(async () => {
+  // Shows the prices as they are now. What is confirmed after that is meant anew.
+  operation.forget()
+  preview.value = await operation('catalog.preview-prices', input.value)
+})
 async function change() {
   const count = (preview.value?.lowered ?? 0) + (preview.value?.raised ?? 0)
   if (!await confirm({

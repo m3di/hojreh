@@ -47,7 +47,7 @@ async function undo(id: number, work: () => Promise<unknown>) {
 .toasts {
   position: fixed;
   z-index: 30;
-  inset-block-end: calc(5rem + env(safe-area-inset-bottom));
+  inset-block-end: calc(var(--save-bar, 4rem) + 0.75rem);
   inset-inline: 1rem;
   display: grid;
   justify-items: center;

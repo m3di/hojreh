@@ -1,7 +1,8 @@
 import { lt } from 'drizzle-orm'
 import { unusedClients } from './auth/oauth'
 import type { Database } from './db/client'
-import { approvals, mcpTokens, oauthClients, oauthCodes, sessions, themePreviews } from './db/schema'
+import { approvals, mcpTokens, oauthClients, oauthCodes, requests, sessions, themePreviews } from './db/schema'
+import { REQUEST_LIFE } from './operations/request-id'
 import { toOperationError } from './operations/runner'
 
 const HOUR = 60 * 60 * 1000
@@ -13,6 +14,7 @@ export async function removeExpired(db: Database, now = Date.now()): Promise<voi
   await db.delete(sessions).where(lt(sessions.expiresAt, ago(0)))
   await db.delete(mcpTokens).where(lt(mcpTokens.expiresAt, ago(0)))
   await db.delete(themePreviews).where(lt(themePreviews.expiresAt, ago(0)))
+  await db.delete(requests).where(lt(requests.createdAt, ago(REQUEST_LIFE)))
   // Kept for a day after their five minutes, to notice a second use.
   await db.delete(oauthCodes).where(lt(oauthCodes.expiresAt, ago(DAY)))
   await db.delete(oauthClients).where(unusedClients(db, ago(7 * DAY)))

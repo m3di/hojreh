@@ -14,8 +14,11 @@ const { busy, problem, act } = useAction()
 useHead({ title: () => t('panel.title') })
 
 /** Only how many: the lists themselves are one tap away. */
-const count = (filter: { stock?: 'out' | 'low', missingLanguage?: 'fa' | 'en' }) =>
+const count = (filter: { stock?: 'out' | 'low', missingLanguage?: 'fa' | 'en', missingText?: 'title' | 'description' }) =>
   operation('catalog.list-products', { ...filter, limit: 1 }).then(({ total }) => total)
+
+const missingTexts = computed(() => (['title', 'description'] as const).flatMap(missingText =>
+  shop.value.settings.languages.enabled.map(missingLanguage => ({ missingLanguage, missingText }))))
 
 const { data, error, refresh } = await useAsyncData('panel-home', async () => {
   const [settings, products, out, low, categories, compared, media, waiting, connections, audit, ...missing] = await Promise.all([
@@ -29,11 +32,11 @@ const { data, error, refresh } = await useAsyncData('panel-home', async () => {
     can('mcp.connect') ? operation('approvals.list', { status: 'waiting', limit: 50 }).then(list => list.length) : 0,
     can('mcp.connect') ? operation('connections.list', {}).then(({ connections }) => connections.length) : 0,
     can('audit.read') ? operation('audit.list', { limit: 6 }) : [],
-    ...shop.value.settings.languages.enabled.map(missingLanguage => count({ missingLanguage })),
+    ...missingTexts.value.map(count),
   ])
   return {
     named: settings.revision > 0, products, out, low, categories, compared, media, waiting, connections,
-    missing: shop.value.settings.languages.enabled.map((code, index) => ({ code, count: missing[index]! })),
+    missing: missingTexts.value.map((filter, index) => ({ ...filter, count: missing[index]! })),
     audit: audit.map(({ id, operation: name, target, actorLabel, at }) => ({ id, name, target, actorLabel, at })),
   }
 }, { deep: false })
@@ -45,8 +48,9 @@ const attention = computed(() => {
     { id: 'waiting', count: value.waiting, to: '/panel/approvals', icon: 'approvals' as const, text: t('panel.home.waiting', { count: value.waiting }) },
     { id: 'out', count: value.out, to: '/panel/stock?stock=out', icon: 'warning' as const, text: t('panel.home.out', { count: value.out }) },
     { id: 'low', count: value.low, to: '/panel/stock?stock=low', icon: 'stock' as const, text: t('panel.home.low', { count: value.low }) },
-    ...value.missing.map(({ code, count }) => ({
-      id: code, count, to: `/panel/products?missing=${code}`, icon: 'edit' as const, text: t('panel.home.missing', { count, language: LANGUAGES[code].name }),
+    ...value.missing.map(({ missingLanguage: code, missingText: part, count }) => ({
+      id: `${part}-${code}`, count, to: `/panel/products?missing=${code}&part=${part}`, icon: 'edit' as const,
+      text: t(`panel.home.missing.${part}`, { count, language: LANGUAGES[code].name }),
     })),
     { id: 'draft', count: value.compared.count, to: '/panel/theme', icon: 'theme' as const, text: t('panel.theme.unpublished', { count: value.compared.count }) },
     { id: 'media', count: value.media, to: '/panel/media?alt=missing', icon: 'media' as const, text: t('panel.home.alt') },

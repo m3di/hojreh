@@ -7,7 +7,7 @@ import type { Problem } from '~/utils/failure'
 
 /** One field of a generated form, of any kind. Groups and lists hold more of them. */
 const model = defineModel<unknown>({ required: true })
-const props = defineProps<{ field: Field, scope: string, problems?: Record<string, Problem>, path: string, hide?: string[], bare?: boolean }>()
+const props = defineProps<{ field: Field, scope: string, problems?: Record<string, Problem>, path: string, hide?: string[], bare?: boolean, /** The values of its group. */ beside?: Record<string, unknown> }>()
 const { t } = useLanguage()
 const text = useFieldText()
 
@@ -318,6 +318,12 @@ function setKey(key: string, value: unknown) {
       v-model="asText"
       :field="bind"
       :optional="field.nullable"
+    />
+    <PanelProductOption
+      v-else-if="field.kind === 'text' && field.optionOf"
+      v-model="asReference"
+      :field="bind"
+      :product="String(beside?.[field.optionOf] ?? '')"
     />
     <textarea
       v-else-if="field.kind === 'text' && field.multiline"

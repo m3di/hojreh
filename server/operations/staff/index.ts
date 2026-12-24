@@ -91,6 +91,17 @@ async function lockAccount(ctx: OperationContext, id: string) {
   return { row, isLastOwner: owners.length === 1 && owners[0]!.id === id }
 }
 
+/** Ends all agents of a person for good. Returns how many. */
+async function endAgents(ctx: OperationContext, staffId: string): Promise<number> {
+  const active = await ctx.db.select({ id: mcpConnections.id }).from(mcpConnections)
+    .where(and(eq(mcpConnections.staffId, staffId), isNull(mcpConnections.revokedAt))).orderBy(mcpConnections.id)
+  let ended = 0
+  for (const { id } of active) {
+    if (await endConnection(ctx.db, id, { now: ctx.now, label: actorLabel(ctx.actor) })) ended++
+  }
+  return ended
+}
+
 function refuseOwn(ctx: OperationContext, id: string, what: string) {
   if (staffIdOf(ctx.actor) === id) throw new OperationError('forbidden', `Nobody can ${what}. Another owner has to do it`, { reason: 'own_account' })
 }
@@ -139,11 +150,7 @@ export const setStaffDisabled = defineOperation({
       if (isLastOwner) throw lastOwner()
       await endSessions(ctx, id)
       // For good, or an agent would be back unnoticed when the account is opened again.
-      const active = await ctx.db.select({ id: mcpConnections.id }).from(mcpConnections)
-        .where(and(eq(mcpConnections.staffId, id), isNull(mcpConnections.revokedAt))).orderBy(mcpConnections.id)
-      for (const connection of active) {
-        if (await endConnection(ctx.db, connection.id, { now: ctx.now, label: actorLabel(ctx.actor) })) connectionsEnded++
-      }
+      connectionsEnded = await endAgents(ctx, id)
     }
     const [after] = await ctx.db.update(staff).set({ disabledAt: disabled ? row.disabledAt ?? ctx.now : null }).where(eq(staff.id, id)).returning()
     ctx.audit({ target: `staff/${id}`, before: view(row), after: { ...view(after!), ...connectionsEnded ? { connectionsEnded } : {} } })
@@ -153,7 +160,7 @@ export const setStaffDisabled = defineOperation({
 
 export const resetStaffPassword = defineOperation({
   name: 'staff.reset-password',
-  description: 'Gives an account a new password and signs it out everywhere. For one\'s own, use account.change-password.',
+  description: 'Gives an account a new password, signs it out everywhere and ends its agents. For one\'s own, use account.change-password.',
   kind: 'write',
   input: z.strictObject({ staff: staffField, password: newPassword }),
   permission: 'staff.manage',
@@ -165,8 +172,10 @@ export const resetStaffPassword = defineOperation({
     const { row } = await lockAccount(ctx, id)
     await ctx.db.update(staff).set({ passwordHash }).where(eq(staff.id, id))
     const sessionsEnded = await endSessions(ctx, id)
-    ctx.audit({ target: `staff/${id}`, after: { passwordReset: true, sessionsEnded } })
-    return { ...view(row), sessionsEnded }
+    // Whoever knew the old password may have connected them.
+    const connectionsEnded = await endAgents(ctx, id)
+    ctx.audit({ target: `staff/${id}`, after: { passwordReset: true, sessionsEnded, connectionsEnded } })
+    return { ...view(row), sessionsEnded, connectionsEnded }
   },
 })
 

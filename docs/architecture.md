@@ -45,6 +45,20 @@ to, never a row without its file.
 each other, PostgreSQL ends one, and the runner calls `run` again, up to five times. `prepare` is not repeated.
 Reads see one state of the database from start to end.
 
+**Sent twice.** An answer can get lost after the change was saved, and whoever sent it tries again. `run(operation, input,
+actor, { requestId })` makes that safe for any write. The id is 22 to 100 random characters, made by the caller for one
+intention and sent with every attempt; over HTTP it is the `Idempotency-Key` header of `/api/panel/operations/*` and `/api/panel/media`.
+- The id is written to `requests` at the start of the write's own transaction. Both are saved or neither, so a refused or
+  failed write can be tried again with the same id. Two attempts at once wait for each other.
+- A repeat gets the stored answer (its JSON form) and changes nothing. Permission is checked first, every time.
+- The same id with another operation or input is refused: `conflict`, `request_id_reused`, with what was `saved` before.
+  The panel ties an id to the open form, not to its content, so a person who changed something after a lost answer learns
+  that the first attempt was done (`app/utils/attempts.ts`).
+- An id belongs to one staff member or connection. Visitors share one owner, which is why ids must be unguessable.
+- An answer with a secret in it is not stored. The repeat is refused with `already_done`. The table holds only hashes of
+  the id and of the input. Answers are stored as they are, so do not return more personal data than needed.
+- `server/cleanup.ts` deletes rows after a day. Reads and nested runs ignore the id.
+
 **Personal data.** Audit rows outlive orders and customers, so they hold no phone numbers, names or
 addresses. Fields marked with `personalField()`, and values given to `ctx.markPersonal()`, are recorded only
 as `[personal]` or `[personal, changed]`.

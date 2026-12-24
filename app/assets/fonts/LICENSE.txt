@@ -1,11 +1,15 @@
 The font files in this folder are licensed under the SIL Open Font License, Version 1.1,
 not under the MIT license that covers the rest of this repository.
 
-estedad.woff2, estedad-latin.woff2 (subsets of Estedad 8.5, by script)
+estedad.woff2, estedad-latin.woff2, estedad-punctuation.woff2
+  (changed from Estedad 8.5: fewer characters, weights 400 to 850)
   Copyright 2026 The Estedad Project Authors (https://github.com/aminabedi68/Estedad)
 
-mikhak.woff2 (subset of Mikhak VF 3.4)
+mikhak.woff2
+  (changed from Mikhak VF 3.4: fewer characters, weights 400 to 850, axes DSTY and KSHD fixed)
   Copyright 2022 The Mikhak Project Authors (https://github.com/aminabedi68/Mikhak)
+
+Neither declares a Reserved Font Name. scripts/fonts/ holds the script that makes the files.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

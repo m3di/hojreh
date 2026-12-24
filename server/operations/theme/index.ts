@@ -12,7 +12,8 @@ import { defineOperation } from '../define'
 import { patchWith, readDocumentRow, writeDocumentRow } from '../document-row'
 import { OperationError } from '../errors'
 import { noInput, patchInput } from '../inputs'
-import { addSection, changeDraft, moveSection, removeSection, setHeader, updateSection } from './draft'
+import { addSection, changeDraft, moveSection, removeSection, setHeader, setLinks, updateSection } from './draft'
+import { applyPreset, listPresets } from './presets'
 import { createPreview } from './preview'
 import { mediaNamedIn, missingMedia } from '../media/view'
 
@@ -161,6 +162,6 @@ export const discardThemeDraft = defineOperation({
 })
 
 export const themeOperations = [
-  describeTheme, getThemeDraft, compareTheme, updateThemeDraft, setHeader, addSection, updateSection, moveSection, removeSection,
+  describeTheme, listPresets, getThemeDraft, compareTheme, applyPreset, updateThemeDraft, setHeader, setLinks, addSection, updateSection, moveSection, removeSection,
   createPreview, publishTheme, listThemeVersions, restoreTheme, discardThemeDraft,
 ] as const

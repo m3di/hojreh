@@ -444,7 +444,7 @@ describe('what a connection may do', () => {
   it('keeps to the scopes that were chosen', async () => {
     const { client } = await signIn({ scopes: ['theme.read'] })
     expect((await toolsOf(client)).filter(name => name.startsWith('theme_') || name.startsWith('settings_')))
-      .toEqual(['theme_describe', 'theme_get_draft', 'theme_compare', 'theme_list_versions'])
+      .toEqual(['theme_describe', 'theme_list_presets', 'theme_get_draft', 'theme_compare', 'theme_list_versions'])
     expect(await call(client, 'theme_set_header', { height: 'compact' })).toMatchObject({ code: 'forbidden' })
   })
 
@@ -774,7 +774,7 @@ describe('theme tools', () => {
     const { client } = await withToken()
     await call(client, 'theme_update_draft', { patch: { style: { palette: { brand: '#123456' } }, variants: { header: null }, composition: null } })
     expect((await call(client, 'theme_set_header', { categories: 'strip', menuButton: 'none' })).header)
-      .toEqual({ height: 'regular', menuButton: 'none', categories: 'strip', sticky: true })
+      .toEqual({ height: 'regular', menuButton: 'none', menuLabel: false, categories: 'strip', sticky: true })
     expect((await call(client, 'theme_set_header', { height: 'compact' })).header).toMatchObject({ menuButton: 'none', categories: 'strip', height: 'compact' })
     const refused = await call(client, 'theme_set_header', { categories: 'menu' })
     expect(refused.details.issues[0].message).toContain('need a menu button')

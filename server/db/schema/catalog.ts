@@ -3,6 +3,7 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import type { Translated } from '../../../shared/translated'
 import { at, tsvector } from './columns'
 import { media } from './media'
+import { pages } from './pages'
 
 /** Texts that products and categories share. `slug` holds only the current addresses; see `slugs`. */
 const texts = () => ({
@@ -92,9 +93,10 @@ export const productMedia = pgTable('product_media', {
 }, table => [primaryKey({ columns: [table.productId, table.mediaId] })])
 
 export const slugs = pgTable('slugs', {
-  kind: text('kind').$type<'category' | 'product'>().notNull(),
+  kind: text('kind').$type<'category' | 'product' | 'page'>().notNull(),
   slug: text('slug').notNull(),
   categoryId: integer('category_id').references(() => categories.id, { onDelete: 'cascade' }),
   productId: integer('product_id').references(() => products.id, { onDelete: 'cascade' }),
+  pageId: integer('page_id').references(() => pages.id, { onDelete: 'cascade' }),
   createdAt: at('created_at').notNull().defaultNow(),
 }, table => [primaryKey({ columns: [table.kind, table.slug] })])

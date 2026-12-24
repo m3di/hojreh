@@ -6,7 +6,7 @@
  * `unknown`: it is shown as something to change through an agent, and its value is always kept.
  */
 export interface JsonSchema {
-  type?: string
+  type?: string | string[]
   const?: unknown
   enum?: unknown[]
   default?: unknown
@@ -31,6 +31,8 @@ export interface JsonSchema {
   allOf?: JsonSchema[]
   $ref?: string
   $defs?: Record<string, JsonSchema>
+  /** Our own: the field beside this one that names a product, one of whose options this is. */
+  optionOf?: string
 }
 
 export type ReferenceKind = 'P' | 'V' | 'C' | 'M'
@@ -50,7 +52,7 @@ interface Base {
 export interface GroupField extends Base { kind: 'group', fields: Field[] }
 
 export type Field = Base & (
-  | { kind: 'text', multiline: boolean, minLength: number, maxLength?: number, pattern?: string, format?: string, link: boolean }
+  | { kind: 'text', multiline: boolean, minLength: number, maxLength?: number, pattern?: string, format?: string, link: boolean, optionOf?: string }
   | { kind: 'translated', multiline: boolean, maxLength?: number }
   | { kind: 'choice', options: string[] }
   | { kind: 'choices', options: string[], min: number, max?: number }
@@ -128,11 +130,11 @@ function resolve(schema: JsonSchema, root: JsonSchema, depth = 0): JsonSchema {
 }
 
 function readString(schema: JsonSchema): Partial<Field> {
-  const { pattern, format, minLength = 0, maxLength } = schema
+  const { pattern, format, minLength = 0, maxLength, optionOf } = schema
   const to = referenceKind(pattern)
   if (to) return { kind: 'reference', to }
   if (isColor(pattern)) return { kind: 'color' }
-  return { kind: 'text', multiline: (maxLength ?? 0) > ONE_LINE && !pattern && !format, minLength, maxLength, pattern, format, link: isLink(pattern) }
+  return { kind: 'text', multiline: (maxLength ?? 0) > ONE_LINE && !pattern && !format, minLength, maxLength, pattern, format, link: isLink(pattern), optionOf }
 }
 
 function readVariants(cases: JsonSchema[], root: JsonSchema, path: string): Partial<Field> {
@@ -172,10 +174,12 @@ function readShape(schema: JsonSchema, root: JsonSchema, base: { key: string, pa
     case 'integer':
     case 'number': {
       const integer = schema.type === 'integer'
+      // The largest numbers there are stand for "no limit".
+      const limit = (value?: number) => value === undefined || Math.abs(value) >= Number.MAX_SAFE_INTEGER ? undefined : value
       return {
         kind: 'number', integer,
-        min: schema.minimum ?? (schema.exclusiveMinimum !== undefined && integer ? schema.exclusiveMinimum + 1 : schema.exclusiveMinimum),
-        max: schema.maximum ?? (schema.exclusiveMaximum !== undefined && integer ? schema.exclusiveMaximum - 1 : schema.exclusiveMaximum),
+        min: limit(schema.minimum) ?? (schema.exclusiveMinimum !== undefined && integer ? schema.exclusiveMinimum + 1 : schema.exclusiveMinimum),
+        max: limit(schema.maximum) ?? (schema.exclusiveMaximum !== undefined && integer ? schema.exclusiveMaximum - 1 : schema.exclusiveMaximum),
       }
     }
     case 'array': {
@@ -208,6 +212,15 @@ function readField(source: JsonSchema, base: Pick<Base, 'key' | 'path' | 'option
     nullable = true
     schema = others.length === 1 ? { ...resolve(others[0]!, root), ...rest } : { ...rest, anyOf: others }
   }
+  // The same can be written as a list of types, or as null among the values.
+  if (Array.isArray(schema.type) || schema.enum?.includes(null)) {
+    const types = [schema.type ?? []].flat()
+    const rest = types.filter(type => type !== 'null')
+    nullable ||= rest.length < types.length || !!schema.enum?.includes(null)
+    schema = { ...schema, type: rest.length === 1 ? rest[0] : undefined, enum: schema.enum?.filter(value => value !== null) }
+  }
+  // Changes are sent as a merge patch, where null means "back to the default", so such a field cannot be emptied.
+  if (schema.default !== undefined && schema.default !== null) nullable = false
   return { ...base, description: schema.description, default: schema.default, nullable, ...readShape(schema, root, base) } as Field
 }
 
@@ -216,6 +229,9 @@ export function readForm(schema: JsonSchema): GroupField {
   const field = readField(schema, { key: '', path: '', optional: false }, schema)
   return field.kind === 'group' ? field : { ...field, kind: 'group', fields: [] }
 }
+
+/** A part of a form, for a page of its own. The rest of the value stays as it is. */
+export const onlyFields = (form: GroupField, wanted: (key: string) => boolean): GroupField => ({ ...form, fields: form.fields.filter(({ key }) => wanted(key)) })
 
 export interface SectionForm { type: string, description?: string, settings: GroupField }
 

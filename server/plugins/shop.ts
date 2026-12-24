@@ -39,10 +39,10 @@ export default defineNitroPlugin((nitro) => {
     const isPanel = /^\/panel(?:\/|$)/.test(path)
     const link = isPanel ? null : linkedPreview(event)
     if (link) {
-      if (link === 'off') endPreview(event)
-      else if (!await openPreview(event, link)) throw createError({ statusCode: 410, statusMessage: 'Preview expired' })
+      if (link.token === 'off') endPreview(event)
+      else if (!await openPreview(event, link.token)) throw createError({ statusCode: 410, statusMessage: 'Preview expired' })
       // One leading slash only: browsers read `//name` and `/\\name` as an address on another site.
-      context.response = { statusCode: 302, headers: { location: event.path.replace(/^[/\\]+/, '/') }, body: '' }
+      context.response = { statusCode: 302, headers: { location: link.address.replace(/^[/\\]+/, '/') }, body: '' }
       return
     }
     const preview = isPanel ? null : await previewShop(event)

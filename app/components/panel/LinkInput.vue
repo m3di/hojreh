@@ -1,15 +1,19 @@
 <script setup lang="ts">
-/** Where something leads: a category, a product, a page of the shop or any address. Nobody has to know how that is written. */
+/** Where something leads: a category, a product, a page of the shop's own or any address. Nobody has to know how that is written. */
 const model = defineModel<string>({ required: true })
 const props = defineProps<{ field?: Record<string, unknown>, optional?: boolean }>()
-const { t } = useLanguage()
+const { t, pick } = useLanguage()
+const operation = useOperation()
+/** Shared by all links on a page. Without the permission to read them there is only what is chosen already. */
+const { data: pages } = useAsyncData('panel-link-pages', () => operation('pages.list', {}).then(({ pages }) => pages, () => []), { deep: false })
 
 const PAGES = { products: '/products', search: '/search' } as const
-const kinds = ['category', 'product', 'products', 'search', 'address'] as const
+const kinds = ['page', 'category', 'product', 'products', 'search', 'address'] as const
 type Kind = typeof kinds[number] | ''
 
 function kindOf(value: string): Kind {
   if (!value) return ''
+  if (/^T-\d+$/.test(value)) return 'page'
   if (/^C-\d+$/.test(value)) return 'category'
   if (/^P-\d+$/.test(value)) return 'product'
   return value === PAGES.products ? 'products' : value === PAGES.search ? 'search' : 'address'
@@ -43,8 +47,24 @@ const reference = computed({ get: () => model.value || null, set: value => void 
         {{ t(`panel.link.${value}`) }}
       </option>
     </select>
+    <select
+      v-if="kind === 'page'"
+      v-model="reference"
+      :aria-label="t('panel.link.page')"
+    >
+      <option :value="null">
+        {{ t(pages?.length ? 'panel.link.choose' : 'panel.link.page.none') }}
+      </option>
+      <option
+        v-for="page in pages"
+        :key="page.ref"
+        :value="page.ref"
+      >
+        {{ page.status === 'draft' ? t('panel.link.page.draft', { name: pick(page.title) }) : pick(page.title) }}
+      </option>
+    </select>
     <PanelCategoryInput
-      v-if="kind === 'category'"
+      v-else-if="kind === 'category'"
       v-model="reference"
       :aria-label="t('panel.link.category')"
       :empty-label="t('panel.link.choose')"

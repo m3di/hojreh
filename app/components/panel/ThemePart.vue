@@ -23,7 +23,6 @@ const texts = computed(() => props.form.fields.filter(field => field.kind === 't
     novalidate
     @submit.prevent="submit"
   >
-    <PanelConflict :clash="clash" />
     <PanelContentLanguage
       v-if="texts.length"
       :texts="texts"
@@ -51,6 +50,7 @@ const texts = computed(() => props.form.fields.filter(field => field.kind === 't
       :dirty="dirty"
       :busy="busy"
       :problem="problem"
+      :clash="clash"
       @discard="discard"
     />
   </form>

@@ -66,7 +66,10 @@ export const configureDriver = defineOperation({
     const isStored = (field: string) => stored.some(row => row.name === secretName(driver, field))
 
     const merged = mergePatch(current.settings, patch) as Record<string, unknown>
+    // One that is switched off may lose a key that it needs: otherwise a stored key could never be taken away.
+    const isRemoved = (field: string) => secretFields.includes(field) && patch[field] === null && !(enabled ?? current.enabled)
     const problems = driver.settings.safeParse(merged).error?.issues
+      .filter(issue => !isRemoved(String(issue.path[0])))
       // A stored secret is not in `merged`, and must not be reported as missing.
       .filter(issue => !(typeof issue.path[0] === 'string' && !(issue.path[0] in patch) && isStored(issue.path[0]))) ?? []
     if (problems.length) {

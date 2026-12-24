@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import type pg from 'pg'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Database } from '../../server/db/client'
 import { auditLog, settings, staff } from '../../server/db/schema'
 import { VISITOR } from '../../server/operations/actor'
@@ -10,6 +10,8 @@ import { createStaff } from '../../server/operations/staff'
 import { getPage, getShop } from '../../server/operations/storefront'
 import { getThemeDraft, listThemeVersions, publishTheme, restoreTheme, updateThemeDraft } from '../../server/operations/theme'
 import { EDITOR, MANAGER, mcpActor, OWNER, testDatabase } from '../support/database'
+
+vi.mock('../../server/runtime', async () => (await import('../support/uploads')).runtime)
 
 let pool: pg.Pool
 let db: Database

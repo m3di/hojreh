@@ -118,7 +118,12 @@ try {
   step('serves the shop in both languages with the theme in the first response')
 
   const oddRequests: [method: string, path: string, status: number][] = [
-    ['GET', '/robots.txt', 404],
+    ['GET', '/robots.txt', 200],
+    ['HEAD', '/sitemap.xml', 200],
+    ['GET', '/sitemap/x.xml', 404],
+    ['GET', '/sitemap/99.xml', 404],
+    ['GET', '/en/product/none', 404],
+    ['GET', '/en/category/none', 404],
     ['GET', '/fa/foo.bar', 404],
     ['GET', '/panel/nothing.x', 404],
     ['GET', '/media', 404],
@@ -147,8 +152,9 @@ try {
   }
   if (log.includes('TypeError')) wrong.push('a TypeError is in the server log')
   assert.deepEqual(wrong, [])
-  assert.match((await page('/robots.txt', { accept: 'text/html' })).html, /پیدا نشد/)
+  assert.match((await page('/favicon.txt', { accept: 'text/html' })).html, /پیدا نشد/)
   assert.deepEqual(await (await fetch(`${origin}/api/nothing`)).json(), { error: { code: 'not_found', message: 'There is no such endpoint' } })
+  assert.doesNotMatch(log, /\n\s+at |request error/, 'an address that leads nowhere leaves no stack in the log')
   step('answers unknown paths and methods with 404 or 405, and HEAD')
 
   const owner = { name: 'Owner', email: 'owner@example.com', password: randomBytes(12).toString('hex') }
@@ -198,22 +204,97 @@ try {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
   const upload = (headers: Record<string, string>) => fetch(`${origin}/api/panel/media?name=dot`, { method: 'POST', headers, body: png })
   assert.equal((await upload({ cookie, origin: 'https://evil.example' })).status, 403)
-  const uploaded = await (await upload({ cookie, origin })).json() as { result: { files: { url: string }[] } }
+  const twice = { cookie, origin, 'idempotency-key': randomBytes(16).toString('hex') }
+  const uploaded = await (await upload(twice)).json() as { result: { ref: string, files: { url: string }[] } }
+  assert.equal((await (await upload(twice)).json() as typeof uploaded).result.ref, uploaded.result.ref, 'sent again after a lost answer')
   for (const url of [uploaded.result.files[0]!.url, sample.image.files.at(-1).url]) {
     const file = await fetch(origin + url)
     assert.deepEqual([file.status, file.headers.get('content-type')], [200, 'image/webp'])
   }
   step('processes uploaded images and loads the sample products')
 
+  const noindex = (html: string) => /<meta name="robots" content="noindex/.test(html)
+  const own = (html: string) => /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1]
+  const shopPages: [path: string, shows: RegExp][] = [
+    ['/en/products', /Ceramic mug/], ['/en/category/kitchen', /Mugs[\s\S]*Ceramic mug/], ['/en/product/ceramic-mug', /Ceramic mug[\s\S]*320,000/],
+    ['/fa/products', /ماگ سرامیکی/], ['/fa/product/ماگ-سرامیکی', /۳۲۰٬۰۰۰/],
+  ]
+  for (const [path, shows] of shopPages) {
+    const { status, html } = await page(encodeURI(path))
+    assert.equal(status, 200, path)
+    assert.match(mainText(html), shows)
+    assert(!noindex(html), `${path} may be indexed`)
+    assert.equal(own(html), origin + encodeURI(path))
+    assert.match(html, /<link[^>]*hreflang="fa"[^>]*>/)
+    assert.match(html, /application\/ld\+json/)
+    assert.doesNotMatch(html, /"sellable"|"stock":/)
+  }
+  const cards = (await page(encodeURI('/fa/products'))).html
+  assert.match(cards.replace(/<[^>]+>/g, ''), /از ۱۸۵٬۰۰۰/)
+  assert.match((await page('/en/product/ceramic-mug')).html, /"@type":"Product"/)
+  assert(noindex((await page('/en/products?available=1')).html) && noindex((await page('/en/search?q=mug')).html))
+  assert.match(mainText((await page('/en/search?q=mug')).html), /Ceramic mug/)
+  assert.doesNotMatch(mainText((await page('/en/products?max=1000000')).html), /Wall clock/)
+  const packed = async (path: string, encoding: string) => (await fetch(origin + path, { headers: { 'accept-encoding': encoding } })).headers.get('content-encoding')
+  assert.deepEqual([await packed('/en', 'gzip, br'), await packed('/en', 'identity'), await packed('/en', 'gzip;q=0'), await packed('/panel/login', 'gzip'), await packed('/en/nothing', 'gzip')], ['gzip', null, null, null, null])
+  step('shows products, categories and search with prices, addresses and data for search engines')
+
+  const all = (await operation('catalog.list-products', {})).body.result.products as { ref: string, title: { en: string } }[]
+  const refOf = (title: string) => all.find(item => item.title.en === title)!.ref
+  assert.equal((await operation('catalog.update-product', { product: refOf('Wall clock'), slug: { en: 'big-clock' } })).status, 200)
+  const moved = await page('/en/product/wall-clock?utm_source=mail')
+  assert.deepEqual([moved.status, moved.location], [301, '/en/product/big-clock?utm_source=mail'])
+  assert.equal((await operation('catalog.update-product', { product: refOf('Notebook'), status: 'draft' })).status, 200)
+  assert.equal((await page('/en/product/notebook')).status, 404)
+  assert.match((await page('/robots.txt')).html, new RegExp(`Sitemap: ${origin}/sitemap.xml`))
+  assert.match((await page('/sitemap.xml')).html, /sitemap\/0\.xml[\s\S]*sitemap\/1\.xml/)
+  const listed = (await page('/sitemap/1.xml')).html
+  assert(listed.includes('/en/product/big-clock') && listed.includes('<image:loc>') && !/notebook|wall-clock/.test(listed))
+  for (const path of ['/en', '/en/products', '/en/search?q=notebook', '/api/storefront/products?language=en']) assert.doesNotMatch((await page(path)).html, /Notebook/)
+  step('old addresses lead to new ones, and drafts stay out of pages, lists and the sitemap')
+
+  const about = (await operation('pages.create', { title: { en: 'About us', fa: 'درباره‌ی ما' }, sections: [{ type: 'rich-text', settings: { body: { en: 'We make <b>mugs</b>.' } } }] })).body.result
+  assert.equal((await operation('theme.set-links', { place: 'footer', links: [{ link: about.ref }, { link: refOf('Notebook') }] })).status, 200)
+  assert.equal((await operation('theme.publish', {})).status, 200)
+  assert.equal((await page('/en/page/about-us')).status, 404)
+  assert.doesNotMatch((await page('/en')).html, /About us|page\/about-us/)
+  assert.equal((await operation('pages.publish', { page: about.ref })).status, 200)
+  const story = await page('/en/page/about-us')
+  assert.match(mainText(story.html), /About us.*We make &lt;b&gt;mugs/)
+  assert.match((await page('/en')).html, /<footer[\s\S]*href="\/en\/page\/about-us"/)
+  assert.equal((await operation('pages.update', { page: about.ref, slug: { en: 'our-story' } })).status, 200)
+  assert.equal((await operation('pages.publish', { page: about.ref })).status, 200)
+  assert.equal((await page('/en/page/about-us?a=1')).location, '/en/page/our-story?a=1')
+  assert.match((await page('/sitemap/0.xml')).html, /\/en\/page\/our-story/)
+  assert.equal((await operation('pages.update', { page: about.ref, slug: { fa: 'درباره-ما' } })).status, 200)
+  const draftLink = (await operation('theme.preview', { language: 'fa', page: about.ref })).body.result.url
+  const draftOpened = await fetch(draftLink, { redirect: 'manual' })
+  assert.deepEqual([draftOpened.status, draftOpened.headers.get('location')], [302, new URL(draftLink).pathname])
+  assert.equal((await page(new URL(draftLink).pathname, { cookie: draftOpened.headers.get('set-cookie')!.split(';')[0]! })).status, 200)
+  assert.equal((await operation('settings.update', { patch: { description: { en: 'Made by hand' }, contact: { phone: '+98 21 1234', address: { en: 'Old Bazaar' } } } })).status, 200)
+  const footer = (await page('/en')).html
+  assert.match(footer, /href="tel:\+98211234"/)
+  assert.match(footer, /"@type":"Organization"[^}]*"description":"Made by hand","telephone":"\+98 21 1234","address":"Old Bazaar"/)
+  step('the shop\'s own pages and the links to them appear when they are published')
+
+  const scripts = (await page('/en')).html.match(/<(?:link|script)[^>]*(?:rel="modulepreload"|type="module" src)[^>]*>/g)!
+  assert(scripts.length > 3 && scripts.every(tag => tag.includes('fetchpriority="low"')), 'scripts load after fonts and photos')
   const product = await operation('catalog.get-product', { product: sample.ref })
   const { result } = product.body
   const saved = await operation('catalog.save-product', { product: sample.ref, expectedRevision: result.revision, title: { en: 'Renamed' } })
   assert.equal(saved.body.result.title.en, 'Renamed')
   const late = await operation('catalog.save-product', { product: sample.ref, expectedRevision: result.revision, title: { en: 'Late' } })
   assert.deepEqual([late.status, late.body.error.details.reason], [409, 'stale_revision'])
+  // The answer to the first one got lost, and the panel sends it again.
+  const key = randomBytes(16).toString('hex')
+  const delivery = { items: [{ variant: result.variants[0].ref, change: 10 }], reason: 'received' }
+  const send = () => post('/api/panel/operations/catalog.adjust-stock', delivery, { origin, 'idempotency-key': key })
+  const answers = [(await send()).body.result, (await send()).body.result]
+  assert.deepEqual(answers[0], answers[1])
+  assert.equal(answers[0].variants[0].stock, result.variants[0].stock + 10)
   const pages = [
     '', '/products', '/products/new', `/products/${sample.ref}`, '/products/prices', '/categories', '/categories/new', '/stock', '/media', '/theme', '/theme/style',
-    '/theme/layout', '/theme/home', '/theme/home/about', '/theme/home/new?type=rich-text', '/theme/versions', '/settings', '/staff', '/drivers', '/account',
+    '/theme/layout', '/theme/home', '/theme/home/about', '/theme/home/new?type=rich-text', '/theme/links', '/theme/versions', '/pages', '/pages/new', `/pages/${about.ref}`, '/settings', '/staff', '/drivers', '/account',
     '/approvals', '/connections', '/activity',
   ]
   for (const language of ['fa', 'en']) {
@@ -274,7 +355,7 @@ try {
   step('an agent signs in through OAuth, after a person agrees in the panel')
 
   assert.deepEqual((await useTool('theme_set_header', { menuButton: 'before-brand', height: 'compact' })).header,
-    { height: 'compact', menuButton: 'before-brand', categories: 'menu', sticky: true })
+    { height: 'compact', menuButton: 'before-brand', menuLabel: false, categories: 'menu', sticky: true })
   await useTool('theme_add_section', { page: 'home', type: 'rich-text', settings: { heading: { en: 'Only in the draft' } } })
   const { url: previewUrl } = await useTool('theme_preview', { language: 'en' })
   const menuFirst = (html: string) => /<header[^>]*data-menu="before-brand"/.test(html)
@@ -291,6 +372,17 @@ try {
   assert.match(previewHtml, /Only in the draft/)
   const browsing = (await page('/en', { cookie: previewCookie })).html
   assert(menuFirst(browsing) && browsing.includes('Only in the draft'), 'the preview stays while browsing')
+  for (const height of ['compact', 'regular', 'tall']) for (const menuButton of ['before-brand', 'after-brand', 'end', 'none']) for (const categories of ['menu', 'inline', 'strip']) {
+    if (menuButton === 'none' && categories === 'menu') continue
+    assert.equal((await operation('theme.set-header', { height, menuButton, categories })).status, 200)
+    const header = /<header[\s\S]*?<\/header>/.exec((await page('/en', { cookie: previewCookie })).html)![0]
+    const [brand, button, search] = [' brand"', 'aria-haspopup="dialog"', 'href="/en/search"'].map(part => header.indexOf(part)) as [number, number, number]
+    const name = `${height} ${menuButton} ${categories}`
+    assert(header.includes(`data-height="${height}"`) && brand > 0 && search > 0, name)
+    assert({ 'before-brand': button > 0 && button < brand, 'after-brand': button > brand && button < search, 'end': button > search, 'none': button < 0 }[menuButton], name)
+    assert.equal(header.includes('href="/en/category/home"'), categories !== 'menu', name)
+  }
+  await useTool('theme_set_header', { menuButton: 'before-brand', height: 'compact', categories: 'menu' })
   const live = (await page('/en')).html
   assert(!menuFirst(live) && !live.includes('Only in the draft'), 'visitors do not see the draft')
   assert.equal((await fetch(`${origin}/en?preview=wrong`)).status, 410)
@@ -301,7 +393,7 @@ try {
     await page(`${path}?preview=${previewSecret}x`)
   }
   assert(!log.includes(previewSecret), 'the preview token stays out of the log')
-  step('the agent changes the header in the draft, and only its preview link shows it')
+  step('the agent changes the header in the draft, in every combination, and only its preview link shows it')
 
   const asking = await useTool('theme_publish')
   assert.equal(asking.status, 'pending')
@@ -309,6 +401,7 @@ try {
   assert(!menuFirst((await page('/en')).html))
   const approvalsPage = mainText((await page('/panel/approvals', { cookie })).html)
   assert(approvalsPage.includes(asking.reference) && approvalsPage.includes('پیش از نام فروشگاه'), 'the panel shows what would change')
+  assert.match(approvalsPage, /نسخه پیش از این: \p{Nd}+ پس از این: \p{Nd}+/u, 'with the version numbers')
   assert.equal((await operation('approvals.approve', { reference: asking.reference })).body.result.status, 'approved')
   assert(menuFirst((await page('/en')).html), 'the approved header is live')
   assert.equal((await useTool('approvals_get', { reference: asking.reference })).status, 'approved')

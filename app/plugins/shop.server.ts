@@ -3,5 +3,6 @@ export default defineNuxtPlugin(() => {
   const loaded = useRequestEvent()?.context.shop
   if (!loaded) return
   useShop().value = loaded.data
+  useOrigin().value = loaded.origin
   useHead({ style: [{ key: 'theme', innerHTML: loaded.css }] })
 })

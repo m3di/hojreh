@@ -114,9 +114,11 @@ describe('managing staff', () => {
     expect(connection!.revokedAt).not.toBeNull()
   })
 
-  it('gives a new password that ends every session and stays out of the audit log', async () => {
+  it('gives a new password that ends every session and agent, and stays out of the audit log', async () => {
     const token = await createSession(db, { id: editor.staffId, name: 'editor', role: 'editor' })
-    await run(resetStaffPassword, { staff: editor.staffId, password: NEXT }, owner)
+    await db.transaction(tx => insertConnection(tx, { staffId: editor.staffId, kind: 'token', name: 'Agent', scopes: [], expiresAt: new Date(Date.now() + 1e6) }))
+    expect(await run(resetStaffPassword, { staff: editor.staffId, password: NEXT }, owner)).toMatchObject({ sessionsEnded: 1, connectionsEnded: 1 })
+    expect((await db.select().from(mcpConnections))[0]!.revokedAt).not.toBeNull()
     expect(await verifyPassword(NEXT, (await rowOf(editor)).passwordHash)).toBe(true)
     expect(await readSession(db, token)).toBeNull()
     const log = JSON.stringify(await db.select().from(auditLog).where(and(eq(auditLog.operation, 'staff.reset-password'))))
@@ -145,6 +147,19 @@ describe('one\'s own account', () => {
     const left = await db.select().from(sessions).where(eq(sessions.staffId, editor.staffId))
     expect(left.map(({ tokenHash }) => tokenHash)).toEqual([here.session])
     expect(there.session).not.toBe(here.session)
+  })
+
+  it('does not undo a new password that an owner gave at the same moment', async () => {
+    const here = await signedIn(editor)
+    const late = await db.transaction(async (tx) => {
+      await tx.update(staff).set({ passwordHash: 'from the owner' }).where(eq(staff.id, editor.staffId))
+      // Reads the old password, finds it right, and then waits for the owner's change.
+      const change = run(changePassword, { current: PASSWORD, next: NEXT }, here).then(() => 'changed', error => error.details.reason as string)
+      await new Promise(resolve => setTimeout(resolve, 700))
+      return { change }
+    })
+    expect(await late.change).toBe('password_replaced')
+    expect((await rowOf(editor)).passwordHash).toBe('from the owner')
   })
 
   it('stops guessing the present password', async () => {

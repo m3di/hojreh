@@ -26,6 +26,9 @@ export function apiFailure(error: unknown): ApiFailure {
   return { code: noAnswer ? 'offline' : 'internal', message: String(error) }
 }
 
+/** Nobody knows whether it was done: the answer was lost, or the server failed at a moment when it may have been saved. */
+export const isUnanswered = (error: unknown) => ['offline', 'internal'].includes(apiFailure(error).code)
+
 /** The most exact text there is for a failure: that of its reason, or of its code. */
 export function describeFailure(error: unknown): Problem {
   const { code, details = {} } = apiFailure(error)

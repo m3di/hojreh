@@ -6,15 +6,19 @@ type Json = Record<string, unknown>
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 export const isEqual = (a: unknown, b: unknown): boolean => {
-  if (a === b) return true
+  if (Object.is(a, b)) return true
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, index) => isEqual(item, b[index]))
   if (!isObject(a) || !isObject(b)) return false
   const keys = new Set([...Object.keys(a), ...Object.keys(b)])
   return [...keys].every(key => isEqual(a[key], b[key]))
 }
 
-/** A copy without Vue's proxies, which `structuredClone` refuses. */
-export const copy = <Value>(value: Value): Value => value === undefined ? value : JSON.parse(JSON.stringify(value)) as Value
+/** A copy without Vue's proxies, which `structuredClone` refuses. NaN stays, unlike in JSON: it is a number typed wrongly. */
+export function copy<Value>(value: Value): Value {
+  if (Array.isArray(value)) return value.map(copy) as Value
+  if (!isObject(value)) return value
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, copy(item)])) as Value
+}
 
 /** What a new thing starts with: its defaults, and an empty value where there is none. */
 export function startValue(field: Field): unknown {
@@ -29,7 +33,7 @@ export function startValue(field: Field): unknown {
     case 'choices':
     case 'list': return []
     case 'toggle': return false
-    case 'number': return field.min ?? 0
+    case 'number': return Math.min(Math.max(0, field.min ?? 0), field.max ?? Infinity)
     case 'variant': return startCase(field, field.cases[0]!.value)
     case 'text':
     case 'reference':
@@ -99,7 +103,8 @@ export function findFaults(field: Field, value: unknown, path = ''): FieldFault[
   const fault = (name: Fault, limit?: number): FieldFault[] => [{ path, fault: name, ...limit === undefined ? {} : { limit } }]
 
   if (value === undefined) return field.optional || field.default !== undefined ? [] : fault('required')
-  if (value === null) return field.nullable ? [] : fault('required')
+  // With a default it can be stored as null, although the form does not empty it.
+  if (value === null) return field.nullable || field.default !== undefined ? [] : fault('required')
   switch (field.kind) {
     case 'group': return field.fields.flatMap(item => findFaults(item, (value as Json)[item.key], inside(item.key)))
     case 'variant': {
@@ -166,27 +171,73 @@ export function changePatch(before: unknown, after: unknown): Json | undefined {
   return Object.keys(patch).length ? patch : undefined
 }
 
-/** The places that two patches both change, such as `title.fa`. */
-export function overlap(mine: unknown, theirs: unknown, path = ''): string[] {
-  if (mine === undefined || theirs === undefined) return []
-  if (!isObject(mine) || !isObject(theirs)) return [path]
-  return Object.keys(mine).flatMap(key => key in theirs ? overlap(mine[key], theirs[key], path ? `${path}.${key}` : key) : [])
-}
-
 export function moveItem<Item>(list: readonly Item[], from: number, to: number): Item[] {
   if (from === to || !(from in list)) return [...list]
   const rest = list.toSpliced(from, 1)
   return rest.toSpliced(Math.max(0, Math.min(to, rest.length)), 0, list[from]!)
 }
 
-/** What both people wanted: mine where I changed something, theirs everywhere else. Lists are taken whole. */
-export function rebase(original: unknown, mine: unknown, theirs: unknown): unknown {
+/** Lists whose items can be told apart, by the path of the list without positions: `options.values`. */
+export type KeyedLists = Record<string, (item: never) => string>
+
+function keysOf(list: unknown, path: string, lists: KeyedLists): Map<string, unknown> | null {
+  const keyOf = lists[path] as ((item: unknown) => string) | undefined
+  if (!keyOf || !Array.isArray(list)) return null
+  const items = new Map(list.map(item => [keyOf(item), item]))
+  return items.size === list.length ? items : null
+}
+
+/** All keys of the first list in its order, with the others of the second one behind the neighbor they had there. */
+function arrange(first: string[], second: string[]): string[] {
+  const result = [...first]
+  second.forEach((key, index) => {
+    if (!result.includes(key)) result.splice(index === 0 ? 0 : result.indexOf(second[index - 1]!) + 1, 0, key)
+  })
+  return result
+}
+
+/**
+ * What both people wanted: mine where I changed something, theirs everywhere else. Items of a list in `lists` are merged
+ * one by one, and one is gone only if somebody removed it. Any other list is taken whole.
+ */
+export function rebase(original: unknown, mine: unknown, theirs: unknown, lists: KeyedLists = {}, path = ''): unknown {
   if (isEqual(mine, original)) return theirs
+  if (isEqual(theirs, original)) return mine
+  const [old, own, other] = [keysOf(original, path, lists), keysOf(mine, path, lists), keysOf(theirs, path, lists)]
+  if (old && own && other) {
+    const common = (list: Map<string, unknown>) => [...list.keys()].filter(key => old.has(key) && own.has(key) && other.has(key))
+    const isMoved = !isEqual(common(own), common(old))
+    const order = isMoved ? arrange([...own.keys()], [...other.keys()]) : arrange([...other.keys()], [...own.keys()])
+    return order.flatMap((key) => {
+      if (own.has(key) && other.has(key)) return [rebase(old.get(key), own.get(key), other.get(key), lists, path)]
+      // On one side only: added there, or removed on the other.
+      return old.has(key) ? [] : [own.has(key) ? own.get(key) : other.get(key)]
+    })
+  }
   if (!isObject(original) || !isObject(mine) || !isObject(theirs)) return mine
   const result: Json = {}
   for (const key of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
-    const value = rebase(original[key], mine[key], theirs[key])
+    const value = rebase(original[key], mine[key], theirs[key], lists, path ? `${path}.${key}` : key)
     if (value !== undefined) result[key] = value
   }
   return result
 }
+
+/** The places that both people changed, and differently, such as `title.fa` or `variants.V-2.price`. */
+export function clashes(original: unknown, mine: unknown, theirs: unknown, lists: KeyedLists = {}, path = '', shown = path): string[] {
+  if (isEqual(mine, theirs) || isEqual(mine, original) || isEqual(theirs, original)) return []
+  const inside = (key: string, base: string) => base ? `${base}.${key}` : key
+  const [old, own, other] = [keysOf(original, path, lists), keysOf(mine, path, lists), keysOf(theirs, path, lists)]
+  if (old && own && other) {
+    return [...new Set([...old.keys(), ...own.keys(), ...other.keys()])]
+      .flatMap(key => clashes(old.get(key), own.get(key), other.get(key), lists, path, inside(key, shown)))
+  }
+  if (!isObject(original) || !isObject(mine) || !isObject(theirs)) return [shown]
+  return [...new Set([...Object.keys(original), ...Object.keys(mine), ...Object.keys(theirs)])]
+    .flatMap(key => clashes(original[key], mine[key], theirs[key], lists, inside(key, path), inside(key, shown)))
+}
+
+export interface Merged<Doc> { doc: Doc, clash: string[] }
+
+export const merge = <Doc>(original: Doc, mine: Doc, theirs: Doc, lists?: KeyedLists): Merged<Doc> =>
+  ({ doc: rebase(original, mine, theirs, lists) as Doc, clash: clashes(original, mine, theirs, lists) })

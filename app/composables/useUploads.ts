@@ -15,7 +15,7 @@ const TRANSFERS = 4
 type Query = Record<string, string | number | undefined>
 
 /** One request with the file as its body. `fetch` cannot say how much of a body was sent, so this is the older way. */
-function sendFile(file: Blob, query: Query, onProgress?: (sent: number) => void, signal?: AbortSignal): Promise<MediaItem> {
+function sendFile(file: Blob, query: Query, requestId: string, onProgress?: (sent: number) => void, signal?: AbortSignal): Promise<MediaItem> {
   const address = new URLSearchParams(Object.entries(query).flatMap(([name, value]) => value === undefined ? [] : [[name, String(value)]]))
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
@@ -23,6 +23,7 @@ function sendFile(file: Blob, query: Query, onProgress?: (sent: number) => void,
       ? { data: request.response as unknown, statusCode: request.status }
       : { name: 'FetchError' }))
     request.open('POST', `/api/panel/media?${address}`)
+    request.setRequestHeader('idempotency-key', requestId)
     request.responseType = 'json'
     request.upload.onprogress = event => event.lengthComputable && onProgress?.(event.loaded / event.total)
     request.onload = () => request.status === 200 ? resolve((request.response as { result: MediaItem }).result) : fail()
@@ -77,18 +78,28 @@ function createUploads() {
   /** Finished items, newest last, so that a page can show them without loading its list again. */
   const finished = shallowRef<MediaItem[]>([])
 
+  /** One for each file on the list, so that trying again after a lost answer stores it once. */
+  const requestIds = new Map<number, string>()
+
   const queue = createUploadQueue<File, MediaItem>({
     limit: TRANSFERS,
     judge,
     onChange: list => void (uploads.value = list.map(upload => ({ ...upload }))),
-    async send({ source, facts }, onProgress, signal) {
+    async send({ id, source, facts }, onProgress, signal) {
       const name = source.name.replace(/\.[^.]+$/, '').slice(0, 120)
       const video = source.type.startsWith('video/') ? await readVideo(source) : null
-      let item = await sendFile(source, { name, ...video?.facts, ...facts }, onProgress, signal)
+      const requestId = requestIds.get(id) ?? newRequestId()
+      requestIds.set(id, requestId)
+      let item = await sendFile(source, { name, ...video?.facts, ...facts }, requestId, onProgress, signal).catch((error) => {
+        // It is the same file, even if this time the browser read something else about it.
+        const saved = savedBefore<MediaItem>(error)
+        if (saved) return saved
+        throw error
+      })
       if (video?.poster) {
         // The video is stored whatever happens to its picture; a poster can be chosen later.
         try {
-          const poster = await sendFile(video.poster, { name: `${name.slice(0, 110)} (poster)` }, undefined, signal)
+          const poster = await sendFile(video.poster, { name: `${name.slice(0, 110)} (poster)` }, newRequestId(), undefined, signal)
           const { result } = await $fetch<{ result: MediaItem }>('/api/panel/operations/media.update', { method: 'POST', body: { media: item.ref, poster: poster.ref } })
           item = result
         }

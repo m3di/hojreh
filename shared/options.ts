@@ -40,11 +40,24 @@ const LATIN: Record<string, string> = {
   ل: 'l', م: 'm', ن: 'n', و: 'v', ه: 'h', ة: 'h', ی: 'y', ي: 'y', ئ: 'y', ؤ: 'v', ء: '',
 }
 
-/** A key made from a text: always the same one for the same text, so products agree without knowing of each other. */
+/**
+ * A key made from a text: always the same one for the same text, so products agree without knowing of each other. A text
+ * without letters or digits that have a Latin form, such as an emoji, gets the numbers of its characters.
+ */
 export function keyFromLabel(label: Translated): string {
   const text = label.en || Object.values(label).find(Boolean) || ''
   const latin = [...normalizeDigits(text).normalize('NFC')].map(char => LATIN[char] ?? char).join('')
-  return latin.normalize('NFD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '')
+  const clean = (value: string) => value.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '')
+  return clean(latin.normalize('NFD').toLowerCase()) || clean([...text.trim()].map(char => `u${char.codePointAt(0)!.toString(16)}`).join('-'))
+}
+
+/** Like `keyFromLabel`, with a number behind it when another text has that key already: "L" and "L+" are two sizes. */
+export function newKey(label: Translated, taken: readonly string[]): string {
+  const key = keyFromLabel(label)
+  for (let number = 1; ; number++) {
+    const next = number === 1 ? key : `${key.slice(0, 36)}-${number}`
+    if (!taken.includes(next)) return next
+  }
 }
 
 const plain = (text: string) => normalizeDigits(text).trim().toLowerCase().replace(/[\u200C\s]+/g, ' ').replaceAll('ي', 'ی').replaceAll('ك', 'ک')

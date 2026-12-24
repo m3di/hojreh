@@ -38,9 +38,11 @@ export function useDrag(options: {
       const EDGE = 80
       if (event.clientY < EDGE) window.scrollBy(0, -12)
       else if (event.clientY > window.innerHeight - EDGE) window.scrollBy(0, 12)
-      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-drag-item]')
+      let target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-drag-item]')
+      // Items may hold lists of their own, whose items are none of this one's.
+      while (target && target.closest('[data-drag-list]') !== list) target = target.parentElement?.closest<HTMLElement>('[data-drag-item]')
       const found = target?.dataset.dragItem
-      over.value = target && found && found !== key && list.contains(target) ? { key: found, place: placeIn(target, event) } : null
+      over.value = target && found && found !== key ? { key: found, place: placeIn(target, event) } : null
     }
     const stop = (event: PointerEvent) => {
       handle.removeEventListener('pointermove', move)

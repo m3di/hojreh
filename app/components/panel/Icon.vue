@@ -9,6 +9,7 @@ const PATHS = {
   stock: 'M5 20V10M12 20V4M19 20v-7',
   media: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01',
   theme: 'M12 3a9 9 0 100 18c1.5 0 2-1 1.6-2.2-.5-1.4.3-2.8 1.9-2.8H18a3 3 0 003-3c0-5.5-4-10-9-10zM8 12h.01M10 8h.01M15 8h.01',
+  pages: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7',
   approvals: 'M4 5h16v14H4zM8 12l3 3 5-6',
   connections: 'M9 15l6-6M10 6l1-1a4 4 0 016 6l-1 1M14 18l-1 1a4 4 0 01-6-6l1-1',
   activity: 'M12 7v5l3 2M12 3a9 9 0 100 18 9 9 0 000-18z',

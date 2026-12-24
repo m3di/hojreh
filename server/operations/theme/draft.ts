@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { mergePatch } from '../../../shared/merge-patch'
+import { links } from '../../../shared/theme/parts'
 import { sectionId } from '../../../shared/theme/section'
 import { headerOptions, PAGE_IDS, themeDocument } from '../../../shared/theme/schema'
 import type { PageId, SectionInstance, Theme } from '../../../shared/theme/schema'
@@ -10,6 +11,7 @@ import { defineOperation } from '../define'
 import { writeDocumentRow } from '../document-row'
 import { OperationError } from '../errors'
 import { mediaNamedIn, requireMedia } from '../media/view'
+import { requireCatalogReferences } from '../catalog/references'
 
 /**
  * Small changes to the draft. Each reads and writes under the draft's lock, so an agent does not have to send
@@ -25,13 +27,14 @@ export async function changeDraft(ctx: OperationContext, next: (current: Theme) 
       return next(current)
     },
   })
-  // Only what is new: a restored draft may name media that are gone, and must still be editable.
+  // Only what is new: a restored draft may name things that are gone, and must still be editable.
   const known = new Set(mediaNamedIn(before))
   await requireMedia(ctx, mediaNamedIn(saved.doc).filter(id => !known.has(id)))
+  await requireCatalogReferences(ctx, before, saved.doc)
   return saved
 }
 
-const { height, menuButton, categories, sticky } = headerOptions.shape
+const { height, menuButton, menuLabel, categories, sticky } = headerOptions.shape
 
 export const setHeader = defineOperation({
   ...base,
@@ -42,12 +45,30 @@ export const setHeader = defineOperation({
   input: z.strictObject({
     height: height.unwrap().optional(),
     menuButton: menuButton.unwrap().optional().describe('Where the button that opens the menu drawer sits. before-brand: before the shop name'),
+    menuLabel: menuLabel.unwrap().optional(),
     categories: categories.unwrap().optional().describe('menu: in the drawer only. inline: always visible in the header row. strip: always visible in a row under the header'),
-    sticky: sticky.unwrap().optional().describe('Whether the header stays visible while scrolling'),
-  }).refine(input => Object.keys(input).length > 0, 'Send at least one of height, menuButton, categories, sticky'),
+    sticky: sticky.unwrap().optional(),
+  }).refine(input => Object.keys(input).length > 0, 'Send at least one of height, menuButton, menuLabel, categories, sticky'),
   async run(ctx, input) {
     const { doc, revision } = await changeDraft(ctx, current => mergePatch(current, { variants: { header: input } }))
     return { revision, header: doc.variants.header }
+  },
+})
+
+export const setLinks = defineOperation({
+  ...base,
+  name: 'theme.set-links',
+  description: 'Replaces the list of links in the header or in the footer of the theme draft. Their order is the order on the page; an empty list removes them. '
+    + 'Links to something deleted or not published are left out of the shop until it is there.',
+  destructive: false,
+  input: z.strictObject({
+    place: z.enum(['header', 'footer']).describe('header: at most 8. footer: at most 16'),
+    links: links(16).unwrap().describe('All links, in order, such as [{ "link": "T-1" }, { "link": "/search", "label": { "en": "Find" } }]'),
+  }),
+  async run(ctx, { place, links }) {
+    const name = place === 'header' ? 'headerLinks' : 'footerLinks'
+    const { doc, revision } = await changeDraft(ctx, current => ({ ...current, variants: { ...current.variants, [name]: links } }))
+    return { revision, place, links: doc.variants[name] }
   },
 })
 
@@ -130,8 +151,10 @@ export const updateSection = defineOperation({
     settings: z.record(z.string(), z.unknown()).optional()
       .describe('JSON merge patch: send only what changes. Lists are replaced whole; null returns a setting to its default'),
     hidden: z.boolean().optional(),
+    expectedRevision: z.int().min(0).optional()
+      .describe('The draft\'s revision that you read. When given, the change is refused if the draft changed since. Lists are replaced whole, so send it when you change one'),
   }).refine(input => input.settings || input.hidden !== undefined, 'Send settings or hidden'),
-  async run(ctx, { reference: ref, settings = {}, hidden }) {
+  async run(ctx, { reference: ref, settings = {}, hidden, expectedRevision }) {
     const { page, id } = split(ref)
     const { doc, revision } = await changeDraft(ctx, (current) => {
       const list = current.composition[page].sections
@@ -140,7 +163,7 @@ export const updateSection = defineOperation({
       return withSections(current, page, list.with(index, {
         ...section, hidden: hidden ?? section.hidden, settings: mergePatch(section.settings, settings),
       } as SectionInstance))
-    })
+    }, expectedRevision)
     return { revision, section: doc.composition[page].sections.find(section => section.id === id) }
   },
 })

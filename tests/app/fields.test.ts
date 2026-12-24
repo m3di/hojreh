@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { allFields, humanize, readForm, readSections } from '../../app/forms/fields'
 import type { Field, JsonSchema } from '../../app/forms/fields'
-import { changePatch, faultProblems, findFaults, moveItem, overlap, rebase, startValue, submitForm, toInput } from '../../app/forms/values'
+import { changePatch, clashes, copy, faultProblems, findFaults, moveItem, rebase, startValue, submitForm, toInput } from '../../app/forms/values'
 import { sections } from '../../app/sections'
 import { drivers } from '../../server/drivers/registry'
 import { translatedText } from '../../shared/translated'
@@ -86,6 +86,45 @@ describe('the forms of this release', () => {
   })
 })
 
+it.each(sections.map(section => [section.type, section] as const))('shows a filled %s without a fault, and saves it as it was', (type, section) => {
+  const { settings } = readSections(themeJsonSchema('sections') as JsonSchema).find(item => item.type === type)!
+  const stored = section.settings.parse(section.sample)
+  expect(submitForm(settings, stored)).toEqual({ input: stored, faults: [] })
+})
+
+describe('schemas written in other ways', () => {
+  const read = (it: JsonSchema) => readForm({ type: 'object', properties: { it } }).fields[0]!
+
+  it('may be empty through a list of types, or null among the values', () => {
+    expect(read({ type: ['string', 'null'], maxLength: 20 })).toMatchObject({ kind: 'text', nullable: true, maxLength: 20 })
+    expect(read({ type: ['integer', 'null'], minimum: 1 })).toMatchObject({ kind: 'number', integer: true, nullable: true, min: 1 })
+    expect(read({ enum: ['a', 'b', null] })).toMatchObject({ kind: 'choice', options: ['a', 'b'], nullable: true })
+    expect(read({ type: ['string', 'integer'] }).kind).toBe('unknown')
+  })
+
+  it('start a number without limits at zero, and one with limits inside them', () => {
+    expect(fieldOf(z.int())).toMatchObject({ kind: 'number', min: undefined, max: undefined })
+    expect([z.int(), z.int().min(3), z.int().max(-2)].map(schema => startValue(fieldOf(schema)))).toEqual([0, 3, -2])
+  })
+
+  it('cannot be emptied when that would bring the default back', () => {
+    const field = fieldOf(z.string().max(40).nullable().default('color'))
+    expect(field.nullable).toBe(false)
+    expect(findFaults(field, null)).toEqual([])
+    expect(fieldOf(z.string().nullable().default(null)).nullable).toBe(true)
+  })
+
+  it('may hold lists in lists', () => {
+    const schema = z.strictObject({ groups: z.array(z.strictObject({ name: z.string().min(1), links: z.array(z.strictObject({ to: z.string().min(1) })).max(2) })).max(3) })
+    const form = readForm(z.toJSONSchema(schema, { io: 'input' }) as JsonSchema)
+    expect(allFields(form).map(({ path, kind }) => `${path} ${kind}`)).toEqual(['groups list', 'groups.name text', 'groups.links list', 'groups.links.to text'])
+    const value = { groups: [{ name: 'a', links: [{ to: 'x' }, { to: '' }] }] }
+    expect(findFaults(form, value)).toEqual([{ path: 'groups.0.links.1.to', fault: 'required' }])
+    const { input } = submitForm(form, { groups: [{ name: 'a', links: [{ to: 'x' }] }] })
+    expect(schema.parse(input)).toEqual(input)
+  })
+})
+
 describe('values', () => {
   const form = formOf({
     title: translatedText(5), note: z.string().max(5).optional(), link: z.string().regex(/^\//).optional(),
@@ -120,7 +159,27 @@ describe('values', () => {
   it('keep what both people wrote after a conflict, and name what both changed', () => {
     const [original, mine, theirs] = [{ a: 1, b: { c: 1, d: 1 } }, { a: 2, b: { c: 2, d: 1 } }, { a: 1, b: { c: 3, d: 3 } }]
     expect(rebase(original, mine, theirs)).toEqual({ a: 2, b: { c: 2, d: 3 } })
-    expect(overlap(changePatch(original, mine), changePatch(original, theirs))).toEqual(['b.c'])
+    expect(clashes(original, mine, theirs)).toEqual(['b.c'])
+    // The same change twice, such as after an answer got lost, is no collision.
+    expect(clashes(original, mine, mine)).toEqual([])
+  })
+
+  it('merge the items of a list one by one where they can be told apart', () => {
+    const lists = { items: (item: { id: string }) => item.id }
+    const item = (id: string, text = '') => ({ id, text })
+    const join = (mine: object[], theirs: object[], original = [item('a'), item('b'), item('c')]) =>
+      [{ items: original }, { items: mine }, { items: theirs }] as const
+    const both = join([item('a', 'mine'), item('new'), item('c')], [item('c'), item('a'), item('b'), item('theirs')])
+    // I removed b and added one, they moved c up and added another.
+    expect(rebase(...both, lists)).toEqual({ items: [item('c'), item('a', 'mine'), item('new'), item('theirs')] })
+    expect(clashes(...both, lists)).toEqual([])
+    const removed = join([item('a', 'mine'), item('b'), item('c')], [item('b', 'theirs'), item('c')])
+    expect(rebase(...removed, lists)).toEqual({ items: [item('b', 'theirs'), item('c')] })
+    expect(clashes(...removed, lists)).toEqual(['items.a'])
+  })
+
+  it('copy a wrongly typed number as it is, and not as an empty field', () => {
+    expect(copy({ price: Number.NaN, gone: undefined })).toEqual({ price: Number.NaN })
   })
 
   it('move inside a list, and never out of it', () => {

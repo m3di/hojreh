@@ -24,7 +24,11 @@ const amount = ref<number | null>(null)
 const reason = ref<Reason>('received')
 const note = ref('')
 watch(way, (value) => { if (value !== 'count') reason.value = REASONS[value][0] })
-watch(open, () => void (amount.value = null))
+watch(open, () => {
+  amount.value = null
+  // The same number again is then meant as another delivery.
+  operation.forget()
+})
 
 const isCount = (value: number | null): value is number => value !== null && Number.isInteger(value) && value >= (way.value === 'count' ? 0 : 1)
 const after = computed(() => !isCount(amount.value)
@@ -37,7 +41,22 @@ function finish(result: { variants: { variant: string, stock: number }[] }, undo
   done('panel.stock.saved', { name: props.name, stock: saved?.stock ?? 0 }, undo)
 }
 
+type Saved = { variants: { variant: string, stock: number }[] }
+/** When an earlier attempt turns out to be saved, the dialog shows the stock it left, and this one waits for another look. */
+function showSaved(error: unknown): never {
+  savedBefore<Saved>(error)?.variants.forEach(item => emit('changed', item.variant, item.stock))
+  throw error
+}
+
+// The page may have been open for long, or the answer to an earlier change got lost: start from what is there now.
+let isTouched = false
+onMounted(async () => {
+  const { movements: [latest] } = await readHistory(undefined, 1).catch(() => ({ movements: [] }))
+  if (latest && !isTouched) emit('changed', props.variant, latest.stockAfter)
+})
+
 const save = () => act(async () => {
+  isTouched = true
   const { variant } = props
   const count = amount.value
   if (!isCount(count)) return
@@ -52,12 +71,13 @@ const save = () => act(async () => {
       // The number on the page was old. The new one goes on it, for counting again.
       const { details } = apiFailure(error)
       if (details?.reason === 'stock_changed') emit('changed', variant, Number(details.stock))
-      throw error
+      return showSaved(error)
     }
   }
   else {
     const change = way.value === 'add' ? count : -count
-    finish(await operation('catalog.adjust-stock', { items: [{ variant, change }], reason: reason.value, note: comment }), () => reverse(-change))
+    const result = await operation('catalog.adjust-stock', { items: [{ variant, change }], reason: reason.value, note: comment }).catch(showSaved)
+    finish(result, () => reverse(-change))
   }
   note.value = ''
   open.value = false
@@ -71,7 +91,7 @@ async function reverse(change: number) {
 const history = shallowRef<Awaited<ReturnType<typeof readHistory>>['movements']>([])
 const next = ref<number | null>(null)
 const { busy: reading, problem: historyProblem, act: actHistory } = useAction()
-const readHistory = (before?: number) => operation('catalog.list-stock-movements', { variant: props.variant, before, limit: 20 })
+const readHistory = (before?: number, limit = 20) => operation('catalog.list-stock-movements', { variant: props.variant, before, limit })
 const showHistory = (more = false) => actHistory(async () => {
   const page = await readHistory(more ? next.value ?? undefined : undefined)
   history.value = more ? [...history.value, ...page.movements] : page.movements

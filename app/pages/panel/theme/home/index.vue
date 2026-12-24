@@ -158,26 +158,12 @@ const adding = ref(false)
       </ol>
     </section>
 
-    <PanelDialog
+    <PanelSectionTypes
+      v-if="forms"
       v-model="adding"
-      wide
-      :title="t('panel.theme.section.add')"
-    >
-      <ul class="types">
-        <li
-          v-for="item in forms?.sections"
-          :key="item.type"
-        >
-          <NuxtLink
-            :to="{ path: '/panel/theme/home/new', query: { type: item.type } }"
-            class="card type"
-          >
-            <strong>{{ text.section(item.type) }}</strong>
-            <small class="muted">{{ text.sectionText(item.type, item.description) }}</small>
-          </NuxtLink>
-        </li>
-      </ul>
-    </PanelDialog>
+      :forms="forms.sections"
+      @choose="navigateTo({ path: '/panel/theme/home/new', query: { type: $event.type } })"
+    />
   </div>
 </template>
 
@@ -185,6 +171,4 @@ const adding = ref(false)
 .panel .section { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.5rem; padding-block: 0.5rem; }
 .panel .link { flex-basis: 10rem; color: inherit; text-decoration: none; }
 .actions { display: flex; margin-inline-start: auto; }
-.types { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
-.panel .type { gap: 0.25rem; block-size: 100%; align-content: start; color: inherit; text-decoration: none; }
 </style>

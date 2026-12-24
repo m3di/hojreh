@@ -8,14 +8,16 @@ import { slugs } from '../../db/schema'
 import type { OperationContext, ReviewContext } from '../define'
 import { OperationError } from '../errors'
 
-type Kind = 'category' | 'product'
+type Kind = 'category' | 'product' | 'page'
 
 const MAX_LENGTH = 80
 
-const ownerColumn = (kind: Kind) => kind === 'category' ? slugs.categoryId : slugs.productId
+const OWNER = { category: 'categoryId', product: 'productId', page: 'pageId' } as const
+const PREFIX = { category: 'C', product: 'P', page: 'T' } as const
+const ownerColumn = (kind: Kind) => slugs[OWNER[kind]]
 
 /**
- * Works out the new addresses of a product or category and reserves them. Languages without an address get one
+ * Works out the new addresses of a product, category or page and reserves them. Languages without an address get one
  * from the title. An address belongs to one thing in all languages, so it never leads to two pages.
  */
 export async function saveSlugs(ctx: OperationContext, target: {
@@ -24,7 +26,7 @@ export async function saveSlugs(ctx: OperationContext, target: {
   current: Translated
   patch?: Partial<Record<Language, string | null>>
   title: Translated
-  /** Forget old addresses instead of redirecting: for products that were never public. */
+  /** Forget old addresses instead of redirecting: for what was never public. */
   forgetOld?: boolean
 }): Promise<Translated> {
   const { kind, id, current, patch = {}, title } = target
@@ -62,8 +64,7 @@ export async function saveSlugs(ctx: OperationContext, target: {
 
 /** Reserves an address. False when it belongs to something else, now or through a redirect. */
 async function claim(ctx: OperationContext, kind: Kind, id: number, slug: string): Promise<boolean> {
-  const owner = kind === 'category' ? { categoryId: id } : { productId: id }
-  const added = await ctx.db.insert(slugs).values({ kind, slug, ...owner }).onConflictDoNothing().returning({ slug: slugs.slug })
+  const added = await ctx.db.insert(slugs).values({ kind, slug, [OWNER[kind]]: id }).onConflictDoNothing().returning({ slug: slugs.slug })
   if (added.length) return true
   return (await findSlug(ctx, kind, slug)) === id
 }
@@ -81,7 +82,7 @@ async function claimFree(ctx: OperationContext, kind: Kind, id: number, base: st
 
 async function taken(ctx: OperationContext, kind: Kind, slug: string) {
   const owner = await findSlug(ctx, kind, slug)
-  const ref = owner === null ? `another ${kind}` : toReference(kind === 'category' ? 'C' : 'P', owner)
+  const ref = owner === null ? `another ${kind}` : toReference(PREFIX[kind], owner)
   return new OperationError('conflict', `The address "${slug}" belongs to ${ref}, or was its address before and still redirects there. Choose another.`, {
     reason: 'slug_taken', slug, usedBy: ref,
   })
@@ -93,7 +94,7 @@ export async function findSlug(ctx: OperationContext, kind: Kind, slug: string):
   return row?.id ?? null
 }
 
-/** Old addresses that redirect to this product or category. */
+/** Old addresses that redirect to this product, category or page. */
 export async function oldSlugs(ctx: ReviewContext, kind: Kind, id: number, current: Translated): Promise<string[]> {
   const rows = await ctx.db.select({ slug: slugs.slug }).from(slugs)
     .where(and(eq(slugs.kind, kind), eq(ownerColumn(kind), id))).orderBy(slugs.createdAt, slugs.slug)

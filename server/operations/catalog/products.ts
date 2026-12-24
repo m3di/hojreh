@@ -274,13 +274,14 @@ const listInput = z.strictObject({
   stock: z.enum(['out', 'low']).optional()
     .describe(`Only products with a variant on sale that has none left (out), or between 1 and ${LOW_STOCK} (low)`),
   missingLanguage: z.enum(LANGUAGE_CODES).optional().describe('Only products without a title or description in this language'),
+  missingText: z.enum(['title', 'description']).optional().describe('With missingLanguage: only products without this one'),
   before: referenceField('P', 'To get the next page: the `next` of the last one').optional(),
   limit: z.int().min(1).max(100).default(30),
 })
 
 /** One page of the products that staff see, and how many there are in all. */
 async function findProducts(ctx: OperationContext, input: z.output<typeof listInput>) {
-  const { query, status, category, stock, missingLanguage, before, limit } = input
+  const { query, status, category, stock, missingLanguage, missingText, before, limit } = input
   const conditions = [status && eq(products.status, status)]
   if (query) {
     const byRef = parseReference('P', query)
@@ -296,7 +297,10 @@ async function findProducts(ctx: OperationContext, input: z.output<typeof listIn
       variants.active, stock === 'out' ? eq(variants.stock, 0) : sql`${variants.stock} between 1 and ${LOW_STOCK}`,
     ))))
   }
-  if (missingLanguage) conditions.push(sql`not (${products.title} ? ${missingLanguage} and ${products.description} ? ${missingLanguage})`)
+  if (missingLanguage) {
+    const texts = (['title', 'description'] as const).filter(name => !missingText || name === missingText)
+    conditions.push(or(...texts.map(name => sql`not ${products[name]} ? ${missingLanguage}`)))
+  }
 
   const [total] = await ctx.db.select({ count: count() }).from(products).where(and(...conditions))
   const rows = await ctx.db.select().from(products)
