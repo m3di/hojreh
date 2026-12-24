@@ -7,6 +7,7 @@ import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import pg from 'pg'
 import { startPostgres } from './postgres.ts'
 
@@ -79,7 +80,7 @@ export async function installBuild(secretKey: string): Promise<Install> {
       for (let attempt = 0; attempt < 600; attempt++) {
         if (child.exitCode !== null) break
         if ((await fetch(`${origin}/api/ready`).catch(() => null))?.ok) return
-        await new Promise(done => setTimeout(done, 100))
+        await setTimeout(100)
       }
       throw new Error(`${version} did not get ready:\n${log}`)
     },
@@ -131,6 +132,9 @@ export async function installImage(secretKey: string, compose = resolve(import.m
       startedAt = new Date().toISOString()
       const { code, said } = docker(['up', '--detach', '--wait', '--wait-timeout', '180'])
       if (code) throw new Error(`${image} did not get ready:\n${said}\n${docker(['logs', '--no-color', '--tail', '100']).said}`)
+      // This process stood still while Docker worked. Give it a moment to notice which connections closed, or the next
+      // request may go into one of them. Requests are not retried, since that could hide a fault of the shop.
+      await setTimeout(100)
     },
     async stop() {
       const { code, said } = docker(['stop'])
