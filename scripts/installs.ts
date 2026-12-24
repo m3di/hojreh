@@ -23,6 +23,8 @@ export interface Install {
   sql(query: string): Promise<void>
   /** What the version that runs, or ran last, has printed since it started. */
   log(): string
+  /** What the proxy in front has printed since then. Empty without one. */
+  proxyLog(): string
   /** The command `hojreh` of the given version. Reads and writes files instead of the terminal when they are given. */
   hojreh(version: string, args: string[], files?: { input?: string, output?: string }): { code: number, said: string }
   remove(): Promise<void>
@@ -71,7 +73,7 @@ export async function installBuild(secretKey: string): Promise<Install> {
     await closed
   }
   return {
-    origin, stop, log: () => log,
+    origin, stop, log: () => log, proxyLog: () => '',
     async start(version) {
       await stop()
       log = ''
@@ -124,9 +126,9 @@ export async function installImage(secretKey: string, compose = resolve(import.m
     ].join('\n'), { mode: 0o600 })
   }
   let startedAt = ''
-  const log = () => docker(['logs', '--no-color', '--no-log-prefix', '--since', startedAt, 'app']).said
+  const logOf = (service: string) => docker(['logs', '--no-color', '--no-log-prefix', '--since', startedAt, service]).said
   return {
-    origin, log,
+    origin, log: () => logOf('app'), proxyLog: () => logOf('caddy'),
     async start(image) {
       choose(image)
       startedAt = new Date().toISOString()

@@ -4,11 +4,12 @@ import { approvals, auditLog, discounts, mcpConnections, staff } from '../../ser
 import { registry } from '../../server/operations'
 import { staffIdOf } from '../../server/operations/actor'
 import type { Actor } from '../../server/operations/actor'
-import { largeDrops } from '../../server/operations/catalog/price-drop'
+import { compareOffers } from '../../server/operations/catalog/price-drop'
 import { canNeedApproval } from '../../server/operations/define'
 import { approve, getApproval, requestApproval } from '../../server/operations/mcp/approvals'
 import { PERMISSIONS } from '../../shared/permissions'
 import { mcpActor, OWNER, testDatabase } from '../support/database'
+import { HOSTILE_NAMES, hostileProduct } from '../support/samples'
 
 vi.mock('../../server/runtime', async () => (await import('../support/runtime')).runtime)
 
@@ -127,10 +128,102 @@ describe('cutting prices', () => {
 
   it('compares with what a person last agreed to', () => {
     const step = (byAgent: boolean, before: number, after: number) => ({ byAgent, before: [{ ref: 'V-1', price: before }], after: [{ ref: 'V-1', price: after }] })
-    expect(largeDrops([step(true, 100, 200), step(true, 200, 90)])).toEqual([])
-    expect(largeDrops([step(true, 100, 60), step(true, 60, 49)])).toEqual([{ ref: 'V-1', was: 100, price: 49 }])
-    expect(largeDrops([step(true, 100, 60), step(false, 60, 50), step(true, 50, 30)])).toEqual([])
+    expect(compareOffers([step(true, 100, 200), step(true, 200, 90)]).drops).toEqual([])
+    expect(compareOffers([step(true, 100, 60), step(true, 60, 49)]).drops).toEqual([{ ref: 'V-1', was: 100, price: 49 }])
+    expect(compareOffers([step(true, 100, 60), step(false, 60, 50), step(true, 50, 30)]).drops).toEqual([])
   })
+
+  it('leaves an agent alone once a person published or approved the low price', async () => {
+    for (const byApproval of [true, false]) {
+      const product = await newProduct(OWNER, 1000)
+      await product.setStatus(AGENT, 'draft')
+      await product.cut(AGENT, 10)
+      if (byApproval) await approveIt('catalog.update-product', { product: product.ref, status: 'active' })
+      else await product.setStatus(OWNER, 'active')
+      expect(await outcome(AGENT, 'catalog.update-product', { product: product.ref, title: { en: 'Mug' } })).toBe('done')
+      expect(await product.cut(AGENT, 8)).toBe('done')
+      expect(await product.cut(AGENT, 4)).toBe('asks')
+    }
+  })
+})
+
+const approveIt = async (operation: string, input: unknown) => {
+  const { reference } = await ask(operation, input)
+  expect(await database.run(approve, { reference }, OWNER)).toMatchObject({ status: 'approved' })
+}
+
+describe.each(HOSTILE_NAMES.map(name => [name]))('a small and a full one, with an option called %s', (name) => {
+  const setup = async () => {
+    const product = await hostileProduct((operation, input) => run(OWNER, operation, input), [name])
+    type Option = typeof product.options[number]
+    const set = (smallIs: string, fullIs: string, change: (option: Option) => Option = option => option, prices = [1_000_000, 20_000_000]) => ({
+      product: product.ref, options: product.options.map(change), variants: [
+        { variant: product.small, price: prices[0], options: product.chosen(smallIs) }, { variant: product.full, price: prices[1], options: product.chosen(fullIs) }],
+    })
+    const swapLabels = (option: Option): Option => ({ ...option, values: option.values.map(value => ({ ...value, label: { en: value.key === 'small' ? 'Full' : 'Small' } })) })
+    return { ...product, set, swapLabels, price: (variant: string, price: number) => ({ product: product.ref, variants: [{ variant, price }] }) }
+  }
+
+  it('cannot be swapped between a request and its approval', async () => {
+    const { small, set, price } = await setup()
+    const { reference } = await ask('catalog.update-variants', price(small, 10))
+    expect(await outcome(AGENT, 'catalog.set-variants', set('full', 'small'))).toBe('asks')
+    // Even if a person does it.
+    expect(await outcome(OWNER, 'catalog.set-variants', set('full', 'small'))).toBe('done')
+    expect(await database.run(approve, { reference }, OWNER)).toMatchObject({ status: 'stale' })
+  })
+
+  it('makes a request to delete one stale as well', async () => {
+    const { ref, small, set } = await setup()
+    const { reference } = await ask('catalog.delete-variant', { product: ref, variant: small })
+    await run(OWNER, 'catalog.set-variants', set('full', 'small'))
+    expect(await database.run(approve, { reference }, OWNER)).toMatchObject({ status: 'stale' })
+  })
+
+  it('cannot be swapped by an agent alone, by options or by labels', async () => {
+    const { ref, small, set, swapLabels } = await setup()
+    expect(await outcome(AGENT, 'catalog.set-variants', set('full', 'small'))).toBe('asks')
+    expect(await outcome(AGENT, 'catalog.set-variants', set('small', 'full', swapLabels))).toBe('asks')
+    // Both at once changes the keys, and nothing that a customer sees.
+    expect(await outcome(AGENT, 'catalog.set-variants', set('full', 'small', swapLabels))).toBe('done')
+
+    const { reference } = await ask('catalog.set-variants', set('full', 'small'))
+    const shown = await database.run(getApproval, { reference }, OWNER)
+    expect(shown).toMatchObject({ notes: ['variants-become'], variants: [
+      { ref: small, price: 1_000_000, texts: [{ language: 'en', was: `${name}: Small`, becomes: `${name}: Full` }] }, { price: 20_000_000 }] })
+    expect(JSON.stringify(shown)).not.toContain('[redacted]')
+    expect(await database.run(approve, { reference }, OWNER)).toMatchObject({ status: 'approved' })
+    expect(await outcome(AGENT, 'catalog.update-product', { product: ref, title: { en: 'Scent' } })).toBe('done')
+  })
+
+  it('cannot be swapped while both cost the same for a moment, or while it is off the shop', async () => {
+    const one = await setup()
+    const same = [20_000_000, 20_000_000]
+    expect(await outcome(AGENT, 'catalog.update-variants', one.price(one.small, 20_000_000))).toBe('done')
+    expect(await outcome(AGENT, 'catalog.set-variants', one.set('full', 'small', undefined, same))).toBe('asks')
+
+    const other = await setup()
+    const setStatus = (status: string) => outcome(AGENT, 'catalog.update-product', { product: other.ref, status })
+    expect(await setStatus('draft')).toBe('done')
+    expect(await outcome(AGENT, 'catalog.set-variants', other.set('full', 'small'))).toBe('done')
+    expect(await setStatus('active')).toBe('asks')
+  })
+
+  it('cannot be added again as a cheap copy', async () => {
+    const { set, chosen } = await setup()
+    const input = set('small', 'full', option => ({ ...option, values: [...option.values, { key: 'full2', label: { en: 'Full' } }] }))
+    expect(await outcome(AGENT, 'catalog.set-variants', { ...input, variants: [...input.variants, { price: 1_000_000, options: chosen('full2') }] })).toBe('asks')
+  })
+})
+
+it('lets an agent translate and correct names where all variants cost the same', async () => {
+  const option = { key: 'color', name: { en: 'Color' }, values: [{ key: 'red', label: { en: 'Rde' } }, { key: 'blue', label: { en: 'Blue' } }] }
+  const { ref } = await run(OWNER, 'catalog.create-product', { title: { en: 'Cup' }, status: 'active', options: [option], variants: [{ price: 1000, options: { color: 'red' } }, { price: 1000, options: { color: 'blue' } }] }) as Product
+  const [red, blue] = (await get(ref)).variants
+  const right = { ...option, name: { en: 'Color', fa: 'رنگ' }, values: [{ key: 'red', label: { en: 'Red', fa: 'قرمز' } }, { key: 'blue', label: { en: 'Blue', fa: 'آبی' } }] }
+  expect(await outcome(AGENT, 'catalog.set-variants', { product: ref, options: [right], variants: [
+    { variant: red!.ref, price: 1000, options: { color: 'red' } }, { variant: blue!.ref, price: 1000, options: { color: 'blue' } }] })).toBe('done')
+  expect(await outcome(AGENT, 'catalog.update-variants', { product: ref, variants: [{ variant: red!.ref, price: 900 }] })).toBe('done')
 })
 
 describe('discount codes', () => {

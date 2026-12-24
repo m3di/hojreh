@@ -1,3 +1,4 @@
+import { isChosenName } from '#shared/chosen-names'
 import { localizeDigits } from '#shared/digits'
 import { LANGUAGES, isLanguage } from '#shared/languages'
 import { humanize } from '~/forms/fields'
@@ -34,7 +35,9 @@ export function useFieldText() {
 
   /** A path in a change, such as `title.fa` or `variants.header.height`, in words. Names nobody wrote a text for stay as they are. */
   function pathLabel(path: string): string {
-    return path.split('.').map((part) => {
+    return path.split('.').map((part, index, parts) => {
+      // Somebody chose this name, such as an option of a product. It may be the same as one of ours, and mean something else.
+      if (isChosenName(parts.slice(0, index + 1))) return `“${part}”`
       if (isLanguage(part)) return LANGUAGES[part].name
       // `hero-1` is a section: its kind has a name, and the number tells it from others.
       const [, type, number] = /^([a-z][a-z-]*)-(\d+)$/.exec(part) ?? []

@@ -87,6 +87,8 @@
   "panel.approvals.notAllowed": "کسی با نقش بالاتر باید درباره‌ی این تصمیم بگیرد.",
   "panel.approvals.written": "نوشته‌ی {who}، نه فروشگاه",
   "panel.approvals.written.hidden": "اینجا متنی هست که فقط کارکنانی که به مشتریان دسترسی دارند می‌توانند بخوانند.",
+  "panel.approvals.becomes": "می‌شود",
+  "panel.approvals.note.variants-become": "گونه‌هایی با قیمت‌های متفاوت چیز دیگری می‌شوند. هر کدام را با قیمتش بسنجید.",
   "panel.approvals.fact.variant": "گونه‌ی کالا",
   "panel.approvals.fact.price-was": "قیمت پیش از کاهش",
   "panel.approvals.fact.price-next": "قیمت پس از کاهش",

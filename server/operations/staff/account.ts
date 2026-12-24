@@ -93,14 +93,17 @@ export const changePassword = defineOperation({
     // Whoever knew the old password may have connected one.
     endAgents: z.boolean().default(true).describe('Also end the access of all of one\'s agents, with their tokens'),
   }),
-  // Slow on purpose, and needs no database.
-  prepare: (_ctx, { next }) => hashPassword(next),
+  // Slow on purpose, and needs no database. Counted before, so that guesses do not keep the server busy either.
+  prepare({ actor }, { next }) {
+    if (actor.type !== 'staff') throw new OperationError('forbidden', 'Only a signed-in person has an account')
+    const wait = attempts.hit(actor.staffId)
+    if (wait) throw new OperationError('rate_limited', 'Too many attempts', { retryAfterSeconds: wait })
+    return hashPassword(next, { person: actor.staffId })
+  },
   async run(ctx, { current, endAgents: withAgents }, passwordHash) {
     const { staffId, session } = signedIn(ctx)
-    const wait = attempts.hit(staffId)
-    if (wait) throw new OperationError('rate_limited', 'Too many attempts', { retryAfterSeconds: wait })
     const row = await ownRow(ctx)
-    if (!await verifyPassword(current, row.passwordHash)) {
+    if (!await verifyPassword(current, row.passwordHash, { person: staffId })) {
       throw new OperationError('invalid_input', 'The present password is wrong', { reason: 'wrong_password' })
     }
     attempts.reset(staffId)

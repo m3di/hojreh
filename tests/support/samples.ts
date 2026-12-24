@@ -36,3 +36,17 @@ export async function sampleProducts(run: Run) {
   if (!(await run('catalog.list-products', {}) as { products: Product[] }).products.length) await run('catalog.load-demo', {})
   return (await run('catalog.list-products', {}) as { products: [Product, Product, Product] }).products
 }
+
+/** Names that an agent could choose for its own things, and that mean something else to Hojreh. */
+export const HOSTILE_NAMES = ['stock', 'ref', 'price', 'token', 'note', 'id', 'status', 'updatedat'] as const
+
+/** A product on the shop with up to three options that have such names. The small one is cheap, the full one is dear. */
+export async function hostileProduct(run: Run, names: readonly string[] = ['stock', 'ref', 'token']) {
+  const options = names.map(key => ({ key, name: { en: key }, values: [{ key: 'small', label: { en: 'Small' } }, { key: 'full', label: { en: 'Full' } }] }))
+  const chosen = (value: string) => Object.fromEntries(names.map(key => [key, value]))
+  const { ref } = await run('catalog.create-product', {
+    title: { en: 'Perfume' }, status: 'active', options, variants: [{ price: 1_000_000, stock: 5, options: chosen('small') }, { price: 20_000_000, stock: 5, options: chosen('full') }],
+  }) as { ref: string }
+  const { variants } = await run('catalog.get-product', { product: ref }) as { variants: { ref: string }[] }
+  return { ref, options, chosen, small: variants[0]!.ref, full: variants[1]!.ref }
+}

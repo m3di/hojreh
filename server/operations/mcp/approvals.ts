@@ -11,6 +11,7 @@ import type { AnyOperation, AuditEntry, OperationContext, ReviewContext, ReviewF
 import { canNeedApproval, defineOperation } from '../define'
 import { OperationError } from '../errors'
 import { activeRegistry } from '../registry'
+import { canonical, comparable } from './comparable'
 import { createRunner, publicIssues } from '../runner'
 import type { PrivateValues } from '../../security/redact'
 import { collectPrivate, noPrivateValues, personalTexts, redact } from '../../security/redact'
@@ -26,20 +27,9 @@ interface SealedRequest { input: unknown, fingerprint: string }
 
 const sealName = (id: string) => `approval/${id}`
 
-/** The same text for the same value, whatever the order of its keys. Fields named in `without` are left out. */
-function canonical(value: unknown, without: readonly string[] = []): string {
-  const visit = (item: unknown): unknown => {
-    if (Array.isArray(item)) return item.map(visit)
-    if (typeof item !== 'object' || item === null) return item
-    return Object.fromEntries(Object.entries(item).filter(([key]) => !without.includes(key))
-      .sort(([a], [b]) => a < b ? -1 : 1).map(([key, inner]) => [key, visit(inner)]))
-  }
-  return JSON.stringify(visit(JSON.parse(JSON.stringify(value ?? null))))
-}
-
 /** Equal only when an operation would change the same things, from the same values, to the same values. */
 const fingerprint = (operation: AnyOperation, entries: AuditEntry[]) =>
-  createHash('sha256').update(canonical(entries.map(({ target, before = null, after = null, newTarget }) => ({ target: newTarget ?? target, before, after })), operation.volatile)).digest('hex')
+  createHash('sha256').update(comparable(operation, entries)).digest('hex')
 
 const statusOf = (row: Row, now: Date) => row.status === 'pending' && row.expiresAt <= now ? 'expired' : row.status
 
@@ -229,7 +219,7 @@ export const listApprovals = defineOperation({
 
 /** The operation's own words about a waiting request. Without them the changes still say everything. */
 async function readFacts(ctx: OperationContext, row: Row, from: number, limit: number): Promise<Required<ReviewFacts>> {
-  const nothing = { summary: [], titles: {}, notes: [] }
+  const nothing = { summary: [], titles: {}, notes: [], variants: [] }
   const operation = activeRegistry().get(row.operation)
   const request = openRequest(row)
   if (statusOf(row, ctx.now) !== 'pending' || !operation?.facts || !request) return nothing
@@ -237,9 +227,9 @@ async function readFacts(ctx: OperationContext, row: Row, from: number, limit: n
     const { data, found } = parseInput(operation, request.input)
     const facts = await operation.facts(reviewContext(ctx, ctx.db, found), data, row.changes)
     // The operation chose these names and values for the person who decides, so no field name hides them.
-    const { summary = [], titles = {}, notes = [] } = redact(facts, { ...found, personalNames: new Set() }) as ReviewFacts
+    const { summary = [], titles = {}, notes = [], variants = [] } = redact(facts, { ...found, personalNames: new Set() }) as ReviewFacts
     const shown = JSON.stringify(row.changes.slice(from, from + limit))
-    return { summary, notes, titles: Object.fromEntries(Object.entries(titles).filter(([reference]) => shown.includes(`"${reference}"`))) }
+    return { summary, notes, variants, titles: Object.fromEntries(Object.entries(titles).filter(([reference]) => shown.includes(`"${reference}"`))) }
   }
   catch (error) {
     if (error instanceof OperationError) return nothing

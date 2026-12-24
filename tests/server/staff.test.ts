@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm'
 import type pg from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { insertConnection } from '../../server/auth/connections'
+import { createLogin } from '../../server/auth/login'
 import { verifyPassword } from '../../server/auth/password'
 import { createSession, readSession } from '../../server/auth/sessions'
 import type { Database } from '../../server/db/client'
@@ -119,7 +120,7 @@ describe('managing staff', () => {
     await db.transaction(tx => insertConnection(tx, { staffId: editor.staffId, kind: 'token', name: 'Agent', scopes: [], expiresAt: new Date(Date.now() + 1e6) }))
     expect(await run(resetStaffPassword, { staff: editor.staffId, password: NEXT }, owner)).toMatchObject({ sessionsEnded: 1, connectionsEnded: 1 })
     expect((await db.select().from(mcpConnections))[0]!.revokedAt).not.toBeNull()
-    expect(await verifyPassword(NEXT, (await rowOf(editor)).passwordHash)).toBe(true)
+    expect(await verifyPassword(NEXT, (await rowOf(editor)).passwordHash, { person: 'test' })).toBe(true)
     expect(await readSession(db, token)).toBeNull()
     const log = JSON.stringify(await db.select().from(auditLog).where(and(eq(auditLog.operation, 'staff.reset-password'))))
     expect(log).toContain('passwordReset')
@@ -143,7 +144,7 @@ describe('one\'s own account', () => {
     const [here, there] = [await signedIn(editor), await signedIn(editor)]
     await expect(run(changePassword, { current: 'wrong', next: NEXT }, here)).rejects.toMatchObject({ details: { reason: 'wrong_password' } })
     expect(await run(changePassword, { current: PASSWORD, next: NEXT }, here)).toEqual({ sessionsEnded: 1, connectionsEnded: 0 })
-    expect(await verifyPassword(NEXT, (await rowOf(editor)).passwordHash)).toBe(true)
+    expect(await verifyPassword(NEXT, (await rowOf(editor)).passwordHash, { person: 'test' })).toBe(true)
     const left = await db.select().from(sessions).where(eq(sessions.staffId, editor.staffId))
     expect(left.map(({ tokenHash }) => tokenHash)).toEqual([here.session])
     expect(there.session).not.toBe(here.session)
@@ -175,6 +176,18 @@ describe('one\'s own account', () => {
     expect(await late.change).toBe('password_replaced')
     expect((await rowOf(editor)).passwordHash).toBe('from the owner')
   })
+
+  it('lets nobody keep others from signing in by changing a password over and over', async () => {
+    const here = await signedIn(editor)
+    const flood = Array.from({ length: 120 }, () => run(changePassword, { current: 'wrong', next: NEXT }, here).catch(error => error.code as string))
+    const started = Date.now()
+    await createLogin(db)({ email: 'who@example.com', password: 'nope', address: '198.51.100.9' }).catch(() => {})
+    expect(Date.now() - started).toBeLessThan(5000)
+    const codes = await Promise.all(flood)
+    // Five at most are looked at, however many are sent at once.
+    expect(codes.filter(code => code === 'invalid_input').length).toBeLessThanOrEqual(5)
+    expect(codes.filter(code => code === 'rate_limited').length).toBeGreaterThanOrEqual(115)
+  }, 30_000)
 
   it('stops guessing the present password', async () => {
     const guesses = []

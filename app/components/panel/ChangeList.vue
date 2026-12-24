@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isChosenName } from '#shared/chosen-names'
 import { listChanges, looksLast, VALUE_LIMIT, visiblePart } from '#shared/changes'
 import { localizeDigits } from '#shared/digits'
 import type { Translated } from '#shared/translated'
@@ -26,6 +27,7 @@ function textOf(value: unknown, path: string): string {
   if (typeof value === 'number') return new Intl.NumberFormat(language.value).format(value)
   if (typeof value === 'boolean') return t(value ? 'panel.yes' : 'panel.no')
   if (typeof value === 'string') {
+    if (isChosenName(path.split('.'))) return visibleText(value)
     if (path.endsWith('At') && ISO.test(value)) return date(value, { time: true })
     const key = path.split('.').at(-1)!
     return key === 'type' ? section(value) : known(key, value) ?? visibleText(value)
@@ -40,7 +42,7 @@ function linesOf(value: object, path: string): string[] {
   return Object.entries(value).flatMap(([key, item]) => {
     // Its own name, which the row starts with.
     if (key === 'id' && path.endsWith(`.${item}`)) return []
-    const name = isList ? localizeDigits(String(Number(key) + 1), language.value) : pathLabel(key)
+    const name = isList ? localizeDigits(String(Number(key) + 1), language.value) : pathLabel(`${path}.${key}`).split(' › ').at(-1)!
     if (typeof item !== 'object' || item === null) return item === null || item === '' ? [] : [`${name}: ${textOf(item, `${path}.${key}`)}`]
     return linesOf(item, `${path}.${key}`).map(line => `${name} › ${line}`)
   })

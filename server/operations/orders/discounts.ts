@@ -170,7 +170,7 @@ export const createDiscount = defineOperation({
   destructive: false,
   needsApproval,
   facts: limitFacts,
-  volatile: ['ref'],
+  newReferences: ['ref'],
   async run(ctx, input) {
     checkDates(input)
     const [row] = await ctx.db.insert(discounts).values({ ...input, createdAt: ctx.now }).onConflictDoNothing().returning()

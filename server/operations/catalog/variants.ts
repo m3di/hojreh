@@ -11,7 +11,7 @@ import { OperationError } from '../errors'
 import { requireMedia } from '../media/view'
 import { checkRevision } from './categories'
 import { optionKey, priceField, revisionField } from './inputs'
-import { dropFacts, needsApprovalForDrop } from './price-drop'
+import { offerFacts, needsApprovalForOffer } from './price-drop'
 import { refreshProduct } from './search'
 import { MAX_STOCK, moveStock, requireNotHeld } from './stock'
 
@@ -222,9 +222,10 @@ export const setVariants = defineOperation({
   }),
   permission: 'catalog.write',
   risk: 'direct',
-  needsApproval: needsApprovalForDrop,
-  volatile: ['stock', 'ref'],
-  facts: dropFacts,
+  needsApproval: needsApprovalForOffer,
+  volatile: ['variants.*.stock'],
+  newReferences: ['variants.*.ref'],
+  facts: offerFacts,
   run: (ctx, { product, expectedRevision, options, variants: list }) => changeVariants(ctx, product, expectedRevision, async () => {
     const clean = cleanOptions(options)
     await saveVariants(ctx, product, clean, list)
@@ -251,9 +252,9 @@ export const updateVariants = defineOperation({
   }),
   permission: 'catalog.write',
   risk: 'direct',
-  needsApproval: needsApprovalForDrop,
-  volatile: ['stock', 'ref'],
-  facts: dropFacts,
+  needsApproval: needsApprovalForOffer,
+  volatile: ['variants.*.stock'],
+  facts: offerFacts,
   run: (ctx, { product, expectedRevision, variants: list }) => changeVariants(ctx, product, expectedRevision, async () => {
     const rows = await ctx.db.select().from(variants).where(eq(variants.productId, product)).orderBy(variants.id).for('update')
     const next = list.map(({ variant, image, ...patch }) => {
@@ -310,7 +311,7 @@ export const deleteVariant = defineOperation({
     const rows = await variantsOf(ctx, product)
     return [{ target: toReference('P', product), before: state(options, rows), after: state(options, rows.filter(row => row.id !== variant)) }]
   },
-  volatile: ['stock'],
+  volatile: ['variants.*.stock'],
   facts: (ctx, { product, variant }) => stockFacts(ctx, product, variant),
   run: (ctx, { product, variant }) => changeVariants(ctx, product, undefined, async () => {
     await requireDeletable(ctx, product, variant)

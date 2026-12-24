@@ -24,15 +24,15 @@ afterAll(() => pool.end())
 
 describe('passwords', () => {
   it('are salted, and checked in either Unicode form', async () => {
-    const hash = await hashPassword('caf\u00E9 long enough')
-    expect(hash).not.toBe(await hashPassword('caf\u00E9 long enough'))
-    expect(await verifyPassword('cafe\u0301 long enough', hash)).toBe(true)
-    expect(await verifyPassword('cafe long enough', hash)).toBe(false)
+    const hash = await hashPassword('caf\u00E9 long enough', { person: 'test' })
+    expect(hash).not.toBe(await hashPassword('caf\u00E9 long enough', { person: 'test' }))
+    expect(await verifyPassword('cafe\u0301 long enough', hash, { person: 'test' })).toBe(true)
+    expect(await verifyPassword('cafe long enough', hash, { person: 'test' })).toBe(false)
   })
 
   it('all finish when many are checked at once', async () => {
-    const hash = await hashPassword(PASSWORD)
-    const results = await Promise.all(Array.from({ length: 7 }, (_, index) => verifyPassword(index % 2 ? 'wrong' : PASSWORD, hash)))
+    const hash = await hashPassword(PASSWORD, { person: 'test' })
+    const results = await Promise.all(Array.from({ length: 7 }, (_, index) => verifyPassword(index % 2 ? 'wrong' : PASSWORD, hash, { person: `test ${index}` })))
     expect(results).toEqual([true, false, true, false, true, false, true])
   })
 })
@@ -73,7 +73,7 @@ describe('login and sessions', () => {
   beforeEach(async () => {
     await db.delete(staff)
     const [row] = await db.insert(staff).values({
-      name: 'Owner', email: account.email, role: 'owner', passwordHash: await hashPassword(PASSWORD),
+      name: 'Owner', email: account.email, role: 'owner', passwordHash: await hashPassword(PASSWORD, { person: 'test' }),
     }).returning()
     staffId = row!.id
   })

@@ -21,7 +21,7 @@ const emailTaken = () => new OperationError('conflict', 'Someone already uses th
 
 async function insertStaff(ctx: OperationContext, input: z.output<typeof account>, role: Role) {
   const [created] = await ctx.db.insert(staff)
-    .values({ name: input.name, email: input.email, role, passwordHash: await hashPassword(input.password) })
+    .values({ name: input.name, email: input.email, role, passwordHash: await hashPassword(input.password, { person: staffIdOf(ctx.actor) ?? 'setup' }) })
     .onConflictDoNothing()
     .returning({ id: staff.id, name: staff.name, email: staff.email, role: staff.role })
   if (!created) throw emailTaken()
@@ -153,7 +153,7 @@ export const resetStaffPassword = defineOperation({
   input: z.strictObject({ staff: staffField, password: newPassword }),
   permission: 'staff.manage',
   risk: 'never',
-  prepare: (_ctx, { password }) => hashPassword(password),
+  prepare: ({ actor }, { password }) => hashPassword(password, { person: staffIdOf(actor) ?? 'nobody' }),
   async run(ctx, { staff: id }, passwordHash) {
     // This asks for no present password, so for one's own account an unlocked screen would be enough.
     refuseOwn(ctx, id, 'reset their own password')

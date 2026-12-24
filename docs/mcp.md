@@ -21,12 +21,19 @@ Some tools are direct until their effect is large. For an agent these need appro
 - **A price that falls by more than half** on a product that is or was on the shop, with `catalog_update_variants`,
   `catalog_set_variants`, or by publishing it again with `catalog_update_product`. It is compared with the price before the
   agents' changes of the last 30 days, or the last one that a person saved or approved, so many small steps count as one. A new
-  variant is compared with the cheapest one there was.
+  variant is compared with the dearest one there was. When a person publishes a product, or approves a change of its
+  variants, all of its prices count as agreed.
+- **Variants that become something else.** Where variants differ in price, giving one other options, or changing the names of
+  options and values, needs approval: otherwise "Full" could be sold at the price of "Sample". That includes adding a translation.
+  The request shows for each variant what it was, what it becomes and what it costs. Where all variants cost the same,
+  translations and corrections are direct.
 - **A discount code worth more than half**: a percentage above 50, or an amount without a minimum of at least twice as much.
   Adding or turning on such a code, or loosening its conditions, needs approval. Making it stricter does not.
 
 A new product, and one that was never published, can have any price, so that setting up a shop stays smooth. An agent can
-therefore add a cheap product, or halve a price once every 30 days. Both are in the activity log.
+therefore add a cheap product, or halve a price once every 30 days. For the same reason titles, descriptions, photos and
+categories are direct on any product: giving a cheap product the name and photo of a dear one is no more than adding a cheap
+product with them. Discount codes have no targets, so nothing can be moved into or out of one. All of it is in the activity log.
 
 ## Requests for approval
 
@@ -36,7 +43,7 @@ therefore add a cheap product, or halve a price once every 30 days. Both are in 
   stored encrypted, and the changes shown leave out secrets and customers' data.
 - What an agent writes in one field never hides another. Its own text, such as a note, is shown apart and in full, marked as
   written by the agent, to those who may see customers. Characters that are invisible or turn the direction of text are
-  shown as their code. The order's timeline says who wrote the note and who approved.
+  shown as their code. Names that an agent chooses, such as an option called `stock` or `token`, are never taken for Hojreh's own fields. The order's timeline says who wrote the note and who approved.
 - The page shows everything. Where a list or a text is cut short it says so, with a button for the rest.
 - Approving checks again the input, the permission of who decides, and that whoever asked still has access. It then
   runs the operation once. If the target has changed since, nothing happens and the request becomes *stale*. If the

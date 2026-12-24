@@ -1,5 +1,6 @@
 import type { z } from 'zod'
 import type { Transaction } from '../db/client'
+import type { Language } from '../../shared/languages'
 import type { Permission } from '../../shared/permissions'
 import type { Translated } from '../../shared/translated'
 import type { Actor } from './actor'
@@ -62,6 +63,8 @@ export interface ReviewFacts {
   titles?: Record<string, Translated>
   /** What to know or do before deciding. Each has a text in the panel: `panel.approvals.note.<name>`. */
   notes?: string[]
+  /** Variants that become something else, and what each then costs. */
+  variants?: { ref: string, price: number, texts: { language: Language, was: string, becomes: string }[] }[]
 }
 
 export interface Operation<
@@ -99,10 +102,12 @@ export interface Operation<
    */
   review?(ctx: ReviewContext, input: z.output<Input>): Promise<AuditEntry[]>
   /**
-   * Names of fields in `review` that may change while a request waits, such as `stock`. They are shown, but a
-   * difference in them does not make the request stale.
+   * Exact places in `before` and `after` that may change while a request waits, such as `variants.*.stock`, where `*` is any
+   * name or place in a list. They are shown, but a difference in them does not make the request stale.
    */
   volatile?: readonly string[]
+  /** Exact places in `after` with the reference of something that the operation makes, which is another one each time. */
+  newReferences?: readonly string[]
   /** More for the person who decides, read each time they look. It is only shown, never compared. */
   facts?(ctx: ReviewContext, input: z.output<Input>, changes: AuditEntry[]): Promise<ReviewFacts>
   /**

@@ -11,7 +11,7 @@ import { OperationError } from '../errors'
 import { loadMedia, mediaView, requireMedia } from '../media/view'
 import { checkRevision } from './categories'
 import { CURRENCY, revisionField, textFields, titleField } from './inputs'
-import { dropFacts, needsApprovalForDrop } from './price-drop'
+import { offerFacts, needsApprovalForOffer } from './price-drop'
 import { refreshProduct, searchQuery } from './search'
 import { oldSlugs, saveSlugs } from './slugs'
 import { heldStock, LOW_STOCK, requireNotHeld, sellableStock } from './stock'
@@ -174,9 +174,9 @@ export const updateProduct = defineOperation({
   permission: 'catalog.write',
   risk: 'direct',
   // Publishing again shows the prices that were changed meanwhile.
-  needsApproval: needsApprovalForDrop,
-  volatile: ['stock', 'updatedAt'],
-  facts: dropFacts,
+  needsApproval: needsApprovalForOffer,
+  volatile: ['variants.*.stock', 'updatedAt'],
+  facts: offerFacts,
   run: (ctx, { product, expectedRevision, ...patch }) => changeProduct(ctx, product, expectedRevision, patch),
 })
 
@@ -263,7 +263,7 @@ export const deleteProduct = defineOperation({
     await requireNotHeld(ctx, (await variantsOf(ctx, product)).map(row => row.id))
     return [{ target: before.ref, before }]
   },
-  volatile: ['stock'],
+  volatile: ['variants.*.stock'],
   facts: (ctx, { product }) => stockFacts(ctx, product),
   async run(ctx, { product: id }) {
     const row = await lockProduct(ctx, id)

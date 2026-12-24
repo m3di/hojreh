@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import sharp from 'sharp'
 import { buildCommit, installBuild, installImage, newSecretKey } from './installs.ts'
 import type { Install } from './installs.ts'
 
@@ -188,6 +189,36 @@ async function work(shop: Shop, title: string) {
   await shop.agent(tool => tool('catalog_update_product', { product: products[1]!.ref, title: { en: title } }))
 }
 
+/** Sends a photo as an agent does, through whatever stands in front of the shop, which must let large ones pass. */
+async function upload(shop: Shop, install: Install) {
+  const noise = sharp({ create: { width: 1600, height: 1300, channels: 3, background: '#888', noise: { type: 'gaussian', mean: 128, sigma: 60 } } })
+  const photo = await noise.png({ compressionLevel: 0 }).toBuffer()
+  assert(photo.length > 5.5 * 1024 * 1024, 'larger than what other addresses accept')
+  const { uploads: [{ url }] } = await shop.agent(tool => tool('media_request_upload', { files: [{ filename: 'large.png', alt: { en: 'Sent by an agent' } }] }))
+  const key = new URL(url).searchParams.get('key')!
+  assert(key.length > 40)
+  const send = (address: string) => fetch(address, { method: 'PUT', body: new Uint8Array(photo) })
+  const answer = await send(url)
+  const said = await answer.text()
+  assert.equal(answer.status, 200, said)
+  const { ref } = JSON.parse(said).result
+  // Used up, so the same address is refused, which is where a key could get into a log.
+  assert.equal((await send(url)).status, 409)
+  // The proxy takes less at other addresses, so the first one really got past a limit.
+  const elsewhere = await fetch(`${shop.origin}/api/panel/operations/media.list`, { method: 'POST', headers: { 'content-type': 'application/json', 'origin': shop.origin, cookie }, body: new Uint8Array(photo) }).catch(() => null)
+  assert(!usesImages || !elsewhere || elsewhere.status === 413, `${elsewhere?.status}`)
+  const { items } = await shop.operation('media.list', { limit: 100 }) as { items: { ref: string, width: number, files: { url: string }[] }[] }
+  const stored = items.find(item => item.ref === ref)
+  assert.equal(stored?.width, 1600)
+  for (const file of stored.files) {
+    const shown = await fetch(shop.origin + file.url)
+    assert.equal(shown.status, 200, file.url)
+    assert.match(shown.headers.get('content-type')!, /^image\//)
+    assert((await shown.arrayBuffer()).byteLength > 1000)
+  }
+  for (const log of [install.log(), install.proxyLog()]) assert(!log.includes(key), 'the key of an upload is in a log')
+}
+
 try {
   const versions = usesImages
     ? { old: options['from-image']!, now: options.image! }
@@ -211,7 +242,7 @@ try {
     },
   })
   await shop.operation('theme.publish')
-  const scopes = ['settings.read', 'theme.read', 'theme.write', 'catalog.read', 'catalog.write', 'media.read']
+  const scopes = ['settings.read', 'theme.read', 'theme.write', 'catalog.read', 'catalog.write', 'media.read', 'media.write']
   token = (await shop.operation('connections.create-token', { name: 'Upgrade', scopes })).token
   const soldBefore = await sells(shop)
   if (soldBefore) await placeOrders(shop)
@@ -238,6 +269,8 @@ try {
   await shop.operation('pages.publish', { page: page.ref })
   await shop.operation('settings.update', { patch: { contact: { hours: { en: '10 to 20' }, social: { telegram: '@sample' } } } })
   await work(shop, 'Changed after the upgrade')
+  await upload(shop, first)
+  step('an agent sends a photo of more than 5 MB, and its key is in no log')
   if (!soldBefore) {
     await placeOrders(shop)
     step('orders can be placed after the upgrade')

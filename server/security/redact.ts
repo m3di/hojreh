@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import { isChosenName } from '../../shared/chosen-names'
 import { privateMark } from '../../shared/private-fields'
 import type { PrivateMark } from '../../shared/private-fields'
 
@@ -36,7 +37,7 @@ class Personal {
  */
 export const personal = (value: unknown) => value === null || value === undefined ? value : new Personal(value)
 
-/** Names whose values never belong in a log, whatever the schema says. */
+/** Names whose values never belong in a log, whatever the schema says. Only for our own names, not for ones that somebody chose. */
 const SECRET_NAME = /pass(?:word|phrase|wd)|secret|token|api[-_]?key|private[-_]?key|credential|authorization|cookie/i
 
 /** Every text and number inside a value. */
@@ -139,19 +140,21 @@ export function redact(value: unknown, found: PrivateValues = noPrivateValues(),
   const hidden = (item: unknown, old: unknown) =>
     JSON.stringify(item) === JSON.stringify(old) ? PERSONAL : PERSONAL_CHANGED
 
-  const visit = (item: unknown, old: unknown): unknown => {
+  const visit = (item: unknown, old: unknown, path: string[] = []): unknown => {
     if (item instanceof Personal) return hidden(item, old)
     if (typeof item === 'string' || typeof item === 'number') return isSecret(String(item)) ? REDACTED : item
     if (item instanceof Date) return item.toISOString()
-    if (Array.isArray(item)) return item.map((inner, index) => visit(inner, Array.isArray(old) ? old[index] : undefined))
+    if (Array.isArray(item)) return item.map((inner, index) => visit(inner, Array.isArray(old) ? old[index] : undefined, [...path, String(index)]))
     if (typeof item === 'object' && item !== null) {
       return Object.fromEntries(Object.entries(item).map(([key, inner]) => {
         const oldInner = typeof old === 'object' && old !== null ? (old as Record<string, unknown>)[key] : undefined
         const safeKey = isSecret(key) ? REDACTED : key
         if (inner === null || inner === undefined) return [safeKey, inner]
+        const place = [...path, key]
+        if (isChosenName(place)) return [safeKey, visit(inner, oldInner, place)]
         if (found.secretNames.has(key) || (SECRET_NAME.test(key) && typeof inner !== 'boolean')) return [safeKey, REDACTED]
         if (found.personalNames.has(key)) return [safeKey, hidden(inner, oldInner)]
-        return [safeKey, visit(inner, oldInner)]
+        return [safeKey, visit(inner, oldInner, place)]
       }))
     }
     return item

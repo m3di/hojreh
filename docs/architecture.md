@@ -28,7 +28,8 @@ ended connection in the audit log.
 A request stores that. Approving runs `review()` again and refuses if the answer differs, then runs the operation in the
 same transaction and compares what it recorded with `ctx.audit()`. So both return the same entries, `review()` takes the
 same locks as `run()`, and neither puts times, random values or new ids in them. Fields that may change while a
-request waits, such as stock, are listed in `volatile`; `facts()` adds a summary, titles and notes for the person who decides.
+request waits, such as stock, are listed in `volatile` as exact places (`variants.*.stock`), and
+references of new things in `newReferences`; `facts()` adds a summary, titles and notes for the person who decides.
 `tests/server/approval-contract.test.ts` needs a case for every such operation. They cannot have a `prepare()`.
 A `direct` write can instead declare `needsApproval`, which looks at what `run` recorded, in the same transaction. Its
 request shows a trial of `run` that is undone, so there is no second description to keep equal.

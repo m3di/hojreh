@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { LANGUAGES } from '#shared/languages'
+import type { Language } from '#shared/languages'
 import type { Translated } from '#shared/translated'
 import { visibleText } from '#shared/visible-text'
 
@@ -10,6 +12,7 @@ interface Request {
   summary: { name: string, value: string | number, kind?: 'money' | 'percent' }[]
   titles: Record<string, Translated>
   notes: string[]
+  variants: { ref: string, price: number, texts: { language: Language, was: string, becomes: string }[] }[]
   /** Null for somebody who may not see customers. */
   writtenByAgent: { field: string, text: string | null }[]
   requestedBy: string
@@ -73,6 +76,26 @@ function factValue({ value, kind }: Request['summary'][number]): string {
       >
         <dt>{{ factName(fact.name) }}</dt>
         <dd><bdi>{{ factValue(fact) }}</bdi></dd>
+      </div>
+    </dl>
+    <dl
+      v-if="request.variants.length"
+      class="become"
+    >
+      <div
+        v-for="variant in request.variants"
+        :key="variant.ref"
+      >
+        <dt><bdi>{{ variant.ref }}</bdi> · <bdi>{{ money({ amount: variant.price, currency: 'IRR' }) }}</bdi></dt>
+        <dd
+          v-for="text in variant.texts"
+          :key="text.language"
+        >
+          <span class="muted">{{ LANGUAGES[text.language].name }}:</span>
+          {{ ' ' }}<del><bdi>{{ visibleText(text.was) }}</bdi></del>
+          {{ ' ' }}{{ t('panel.approvals.becomes') }}
+          {{ ' ' }}<ins><bdi>{{ visibleText(text.becomes) }}</bdi></ins>
+        </dd>
       </div>
     </dl>
     <figure
@@ -139,6 +162,10 @@ function factValue({ value, kind }: Request['summary'][number]): string {
 .summary { display: flex; flex-wrap: wrap; gap: 0.5rem calc(var(--space) * 2); margin-block: 0 var(--space); padding: var(--space); border-radius: var(--radius); background: var(--color-surface-sunken); }
 .summary dt { color: var(--color-text-muted); font-size: 0.875rem; }
 .summary dd { margin: 0; font-weight: 600; }
+.become { display: grid; gap: 0.5rem; margin-block: 0 var(--space); padding: var(--space); border: 1px solid var(--color-border-control); border-radius: var(--radius); }
+.become dt { font-weight: 600; }
+.become dd { margin: 0; overflow-wrap: anywhere; }
+.become ins { text-decoration: none; font-weight: 600; }
 .agent-text { margin: 0 0 var(--space); padding: var(--space); border: 1px dashed var(--color-border-control); border-radius: var(--radius); }
 .agent-text p { margin: 0.5rem 0 0; }
 blockquote { margin: 0.5rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
