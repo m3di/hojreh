@@ -84,7 +84,7 @@ export async function lookUpLinks(ctx: OperationContext, links: (string | null)[
     const target = targets.get(link)
     if (target === 'missing' || target === undefined) return null
     if (target === null) {
-      if (link.startsWith('https://')) return { href: link, name: '' }
+      if (link.startsWith('https://')) return { href: link, name: URL.parse(link)?.hostname ?? link }
       const inLanguage = isLanguage(link.split(/[/?#]/)[1])
       return { href: inLanguage ? link : `${homePath(reader.language)}${link === '/' ? '' : link}`, name: '' }
     }
@@ -98,6 +98,7 @@ export async function lookUpLinks(ctx: OperationContext, links: (string | null)[
   }
 }
 
+/** `label` is empty for a page such as the search that nobody gave a text: only the browser knows our texts. */
 export interface ShopLink { label: string, href: string }
 
 /**
@@ -113,8 +114,7 @@ export async function publicVariants(ctx: OperationContext, variants: ThemeVaria
     const reader: Reader = { language, fallback: languages.default, enabled: languages.enabled }
     const show = (list: typeof all) => list.flatMap(({ label, link }): ShopLink[] => {
       const target = look(link, reader)
-      const text = pickTranslation(label, language, languages.default) || target?.name
-      return target && text ? [{ label: text, href: target.href }] : []
+      return target ? [{ label: pickTranslation(label, language, languages.default) || target.name, href: target.href }] : []
     })
     const text = (value: Translated) => pickTranslation(value, language, languages.default)
     const media = publicMedia(pictures, language, languages.default)

@@ -77,6 +77,7 @@ others report. If its check wants the code letter by letter, or a meta tag to pr
   so the button is back there.
 - `cardButton: round` puts a small button beside the price instead of a wide one below it.
 - `newBadgeDays` marks products as new for some days after they were first published. Sold out and reduced come first.
+  After an import that is every product, until the days are over.
 - `productFacts` and `productBlocks` stand on every product page. They are loaded there only, and only when there are any.
 
 ## Photos

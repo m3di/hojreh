@@ -7,11 +7,12 @@ import type { Problem } from '~/utils/failure'
 
 /** One field of a generated form, of any kind. Groups and lists hold more of them. */
 const model = defineModel<unknown>({ required: true })
-const props = defineProps<{ field: Field, scope: string, problems?: Record<string, Problem>, path: string, hide?: string[], bare?: boolean, /** The values of its group. */ beside?: Record<string, unknown> }>()
+const props = defineProps<{ field: Field, scope: string, problems?: Record<string, Problem>, path: string, hide?: string[], bare?: boolean, /** Instead of its own label, for a value whose name was chosen from a list. */ name?: string, /** The values of its group. */ beside?: Record<string, unknown> }>()
 const { t } = useLanguage()
 const text = useFieldText()
 
-const label = computed(() => text.label(props.field, props.scope))
+const label = computed(() => props.name ?? text.label(props.field, props.scope))
+const nameOfKey = (key: string) => props.field.kind === 'map' ? text.option(props.field.item.kind === 'color' ? 'role' : props.field.key, key) : key
 const hint = computed(() => text.hint(props.field, props.scope))
 const problem = computed(() => props.problems?.[props.path] ?? null)
 const options = (values: string[]) => values.map(value => ({ value, label: text.option(props.field.key, value) }))
@@ -260,13 +261,14 @@ function setKey(key: string, value: unknown) {
           :checked="hasKey(key)"
           @change="setKey(key, hasKey(key) ? undefined : startValue(field.item) || '#888888')"
         >
-        {{ text.option(field.item.kind === 'color' ? 'role' : field.key, key) }}
+        {{ nameOfKey(key) }}
       </label>
       <PanelSchemaField
         v-if="hasKey(key)"
         bare
         :model-value="asObject[key]"
         :field="{ ...field.item, key }"
+        :name="nameOfKey(key)"
         :scope="scope"
         :problems="problems"
         :path="`${path}.${key}`"
@@ -279,7 +281,7 @@ function setKey(key: string, value: unknown) {
     v-else-if="field.kind !== 'fixed'"
     v-slot="{ field: bind }"
     :class="{ bare }"
-    :label="bare && field.kind !== 'text' && field.kind !== 'number' ? text.option(field.key, field.key) : label"
+    :label="label"
     :hint="field.kind === 'unknown' ? t('panel.form.unknown') : hint"
     :problem="problem"
   >

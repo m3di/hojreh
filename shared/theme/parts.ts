@@ -38,7 +38,7 @@ export const buttons = (most: number) => z.array(z.strictObject({
 
 /** Links of the header or footer, in their order. An own label is only needed when the target's name does not fit. */
 export const links = (most: number) => z.array(z.strictObject({
-  label: translatedText(60).default({}).describe('Per language. The name of the page, category or product when empty. Needed for a path or an https address'),
+  label: translatedText(60).default({}).describe('Per language. When empty, the name of the page, category or product, or the host of an https address'),
   link,
 })).max(most).default([])
 

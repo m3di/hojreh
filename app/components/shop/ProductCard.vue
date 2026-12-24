@@ -147,7 +147,7 @@ h3 a:focus-visible::after { outline: 2px solid var(--color-focus); outline-offse
 .card[data-button='round'] .cost { flex: 1 1 0; min-inline-size: min-content; align-self: center; }
 .card[data-button='round'] .action { display: contents; }
 .card[data-layout='row'][data-button='round'] .end { flex: none; margin-block-start: 0; }
-.round { display: grid; place-items: center; flex: none; inline-size: 44px; block-size: 44px; border: 1px solid var(--color-border-control); border-radius: 50%; color: var(--color-text); }
+.round { display: grid; place-items: center; flex: none; inline-size: 44px; block-size: 44px; border-radius: 50%; background: var(--color-accent); color: var(--color-on-accent); }
 .choose { inline-size: 100%; font-size: 0.875rem; font-weight: 600; }
 
 .badge {

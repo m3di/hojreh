@@ -7,8 +7,9 @@ const operation = useOperation()
 /** Shared by all links on a page. Without the permission to read them there is only what is chosen already. */
 const { data: pages } = useAsyncData('panel-link-pages', () => operation('pages.list', {}).then(({ pages }) => pages, () => []), { deep: false })
 
-const PAGES = { products: '/products', search: '/search' } as const
-const kinds = ['page', 'category', 'product', 'products', 'search', 'address'] as const
+const PAGES = { products: '/products', search: '/search', order: '/order' } as const
+const isShopPage = (value: string): value is keyof typeof PAGES => Object.hasOwn(PAGES, value)
+const kinds = ['page', 'category', 'product', 'products', 'search', 'order', 'address'] as const
 type Kind = typeof kinds[number] | ''
 
 function kindOf(value: string): Kind {
@@ -16,7 +17,7 @@ function kindOf(value: string): Kind {
   if (/^T-\d+$/.test(value)) return 'page'
   if (/^C-\d+$/.test(value)) return 'category'
   if (/^P-\d+$/.test(value)) return 'product'
-  return value === PAGES.products ? 'products' : value === PAGES.search ? 'search' : 'address'
+  return Object.keys(PAGES).filter(isShopPage).find(page => PAGES[page] === value) ?? 'address'
 }
 /** Chosen before there is a value for it. */
 const kind = ref<Kind>(kindOf(model.value))
@@ -24,7 +25,7 @@ watch(model, (value) => { if (value && !(kind.value === 'address' && kindOf(valu
 
 function choose(event: Event) {
   kind.value = (event.target as HTMLSelectElement).value as Kind
-  model.value = kind.value === 'products' || kind.value === 'search' ? PAGES[kind.value] : ''
+  model.value = isShopPage(kind.value) ? PAGES[kind.value] : ''
 }
 const reference = computed({ get: () => model.value || null, set: value => void (model.value = value ?? '') })
 </script>

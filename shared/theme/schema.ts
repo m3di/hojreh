@@ -75,7 +75,7 @@ const variants = z.strictObject({
   cardButton: z.enum(['full', 'round']).default('full')
     .describe('Button that adds a product to the basket. full: a wide one with text under the price. round: a small one with a plus beside the price'),
   newBadgeDays: z.int().min(0).max(365).default(0)
-    .describe('Mark products as new on their cards for this many days after they were first published. 0 for never'),
+    .describe('Mark products as new on their cards for this many days after they were first published. 0 for never. Right after an import that is every product, so wait before switching it on'),
   productPage: z.enum(['split', 'stacked']).default('split')
     .describe('On wide screens. split: photos beside the details. stacked: a wide row of photos above the details'),
   productFacts: z.array(z.strictObject({

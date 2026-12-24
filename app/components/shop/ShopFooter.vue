@@ -6,9 +6,10 @@ import { socialLinks } from '#shared/social'
 const shop = useShop()
 const { t, pick, language } = useLanguage()
 const menu = useMenu()
-const links = computed(() => shop.value.links[language.value]?.footer ?? [])
+const named = useLinkNames()
+const links = computed(() => named(shop.value.links[language.value]?.footer))
 /** The shop's own columns stand in place of ours. */
-const own = computed(() => shop.value.links[language.value]?.columns ?? [])
+const own = computed(() => (shop.value.links[language.value]?.columns ?? []).map(column => ({ ...column, links: named(column.links) })))
 const seals = computed(() => shop.value.links[language.value]?.seals ?? [])
 const about = computed(() => pick(shop.value.variants.footerText) || pick(shop.value.settings.description))
 const contact = computed(() => shop.value.settings.contact)
@@ -148,8 +149,8 @@ const columns = computed(() => shop.value.variants.footer === 'columns')
 .footer[data-variant='columns'] .contact > a, .footer[data-variant='columns'] nav > a { display: flex; }
 .footer[data-variant='simple'] .contact { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 1.25rem; }
 .footer[data-variant='columns'] h2 { margin-block-end: 0.25rem; font-size: 1.05rem; }
-.footer[data-variant='columns'] .preferences { align-content: start; }
+.footer[data-variant='columns'] .preferences { grid-column: 1 / -1; }
 @media (max-width: 47.99rem) {
-  .footer[data-variant='columns'] :deep(.seals), .footer[data-variant='columns'] .about, .footer[data-variant='columns'] .preferences { grid-column: 1 / -1; }
+  .footer[data-variant='columns'] :deep(.seals), .footer[data-variant='columns'] .about { grid-column: 1 / -1; }
 }
 </style>

@@ -10,7 +10,8 @@ const phoneBar = usePhoneBar()
 const { canChoose } = useDisplayMode()
 /** On phones the bar at the bottom opens the same menu. */
 const menuClass = computed(() => ({ 'wide-only': !header.value.phoneMenuButton && phoneBar.value }))
-const links = computed(() => shop.value.links[language.value]?.header ?? [])
+const named = useLinkNames()
+const links = computed(() => named(shop.value.links[language.value]?.header))
 const drawer = useTemplateRef('drawer')
 const { open: basketOpen } = useBasket()
 /** Its code is only fetched when somebody first opens it. */

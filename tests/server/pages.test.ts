@@ -199,11 +199,13 @@ describe('links of the header and footer', () => {
     const { variants } = (await run(getThemeDraft, {}, EDITOR)).theme
     await live([], { footerLinks: variants.footerLinks })
     const footer = async (language: 'fa' | 'en' = 'en') => (await run(getShop, {}, VISITOR)).links[language]!.footer
-    expect((await footer()).map(item => item.label)).toEqual(['Elsewhere', 'Our lamp', 'Home'])
+    expect((await footer()).map(item => item.label)).toEqual(['Elsewhere', 'Our lamp', 'Home', ''])
     await run(publishPage, { page: about.ref }, MANAGER)
     expect(await footer()).toEqual([
       { label: 'Elsewhere', href: 'https://example.com/a' }, { label: 'About us', href: '/en/page/about-us' },
       { label: 'Our lamp', href: `/en/product/table-lamp` }, { label: 'Home', href: '/en/category/home' },
+      // The browser names it.
+      { label: '', href: '/en/search' },
     ])
     expect((await footer('fa'))[1]).toEqual({ label: 'درباره‌ی ما', href: `/fa/page/${encodeURIComponent('درباره-ی-ما')}` })
     await run(unpublishPage, { page: about.ref }, MANAGER)

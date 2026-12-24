@@ -41,6 +41,8 @@ withDefaults(defineProps<{
 .shape {
   position: relative;
   display: grid;
+  /* Never taller than the outline, or the point to keep in view would be measured on the part that is cut off. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   overflow: hidden;
   aspect-ratio: var(--shape-ratio);
@@ -55,4 +57,6 @@ withDefaults(defineProps<{
   border-radius: 0;
   mask: var(--scallop) center / 100% 100%;
 }
+/* A round outline would cut off the pause button in the corner. */
+.shape:is([data-shape='circle'], [data-shape='scallop']) :deep(.toggle) { inset-block-end: 6%; inset-inline: 0; margin-inline: auto; }
 </style>
