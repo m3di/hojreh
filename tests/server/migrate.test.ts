@@ -3,7 +3,7 @@ import { is } from 'drizzle-orm'
 import type pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDatabase } from '../../server/db/client'
-import { migrate } from '../../server/db/migrate'
+import { installedVersion, migrate } from '../../server/db/migrate'
 import * as schema from '../../server/db/schema'
 import { allMigrations, emptyDatabase, testDatabase } from '../support/database'
 
@@ -47,6 +47,34 @@ describe('migrate', () => {
   })
 })
 
+describe('the version that uses the database', () => {
+  const first = { name: '1', sql: 'create table a (old int, new int)' }
+  const removes = { name: '2', sql: '-- safe since 0.2.0: a.old is unused\nalter table a drop column old' }
+
+  it('is remembered with the one before it', async () => {
+    const { pool } = await emptyDatabase()
+    expect(await installedVersion(pool)).toBeNull()
+    await migrate(pool, [first], '0.1.0')
+    await migrate(pool, [first], '0.1.0')
+    expect(await installedVersion(pool)).toEqual({ current: '0.1.0', previous: null, oldest: null })
+    await migrate(pool, [first], '0.2.0')
+    expect(await installedVersion(pool)).toEqual({ current: '0.2.0', previous: '0.1.0', oldest: null })
+    await pool.end()
+  })
+
+  it('must not be older than what the newest changes allow, and changes nothing when it is', async () => {
+    const { pool } = await emptyDatabase()
+    await migrate(pool, [first], '0.1.0')
+    await migrate(pool, [first, removes], '0.3.0')
+    await expect(migrate(pool, [first, { name: '3', sql: 'create table b ()' }], '0.1.0')).rejects.toThrow(/0\.1\.0 is too old for this database, which needs 0\.2\.0 or newer[\s\S]*HOJREH_VERSION in \.env to 0\.3\.0/)
+    expect(await applied(pool)).toEqual(['1', '2'])
+    // An allowed older one runs, and does not make the database forget.
+    await migrate(pool, [first], '0.2.0')
+    expect(await installedVersion(pool)).toEqual({ current: '0.2.0', previous: '0.3.0', oldest: '0.2.0' })
+    await pool.end()
+  })
+})
+
 describe('schema.ts', () => {
   let pool: pg.Pool
   beforeAll(async () => { ({ pool } = await testDatabase()) })
@@ -55,7 +83,7 @@ describe('schema.ts', () => {
   const tables = Object.values(schema).filter(value => is(value, PgTable)).map(table => getTableConfig(table as PgTable))
 
   it('names every table', async () => {
-    const { rows } = await pool.query('select tablename from pg_tables where schemaname = \'public\' and tablename <> \'schema_migrations\' order by 1')
+    const { rows } = await pool.query('select tablename from pg_tables where schemaname = \'public\' and tablename not in (\'schema_migrations\', \'app_version\') order by 1')
     expect(tables.map(table => table.name).sort()).toEqual(rows.map(row => row.tablename))
   })
 

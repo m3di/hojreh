@@ -13,6 +13,8 @@
     "build": "nuxt build",
     "start": "node .output/server/index.mjs",
     "smoke": "node scripts/smoke.ts",
+    "upgrade": "node scripts/upgrade.ts",
+    "release": "node scripts/release.ts prepare",
     "lint": "eslint .",
     "typecheck": "nuxt typecheck && tsc --noEmit -p tsconfig.tools.json",
     "test": "vitest run",

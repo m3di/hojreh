@@ -21,6 +21,8 @@ in the same change.
 | `npm run lint` / `npm run typecheck` | ESLint / types of the app, server, scripts and tests |
 | `npm test`, `npx vitest run tests/server/auth.test.ts` | All tests, or one file |
 | `npm run build && npm run smoke` | Build, then use the built server over HTTP on a new database |
+| `npm run upgrade -- --from-commit <commit>` | Upgrade a filled shop from that commit to this build, go back, back up and restore. Needs PostgreSQL 18's client programs |
+| `npm run release -- <version>` | Prepare the files of a release. Does not commit or tag (`CONTRIBUTING.md`) |
 
 ## Layout
 
@@ -30,6 +32,8 @@ in the same change.
 | `server/db/` | `migrations/*.sql` (source of truth), `schema/<area>.ts` (typed view), migration runner |
 | `server/drivers/<kind>/<id>/` | Drivers, listed in `registry.ts`; interfaces in `types.ts` |
 | `server/auth/`, `server/security/` | Sessions, setup, passwords, OAuth, connections; encryption, redaction, rate limits |
+| `server/backup/` | Backups, and the command `hojreh` of the image. Imports only Node's modules, `pg`, and what `nuxt.config.ts` copies |
+| `docker/`, `compose.yaml` | Parts of the image, and what a server runs. The guide is `docs/deployment.md` |
 | `server/mcp/` | MCP endpoint, instructions, setup prompt, friction reports. Tools come from the operations |
 | `server/runtime.ts`, `server/http.ts` | Services of the running server; helpers for routes |
 | `server/api/`, `routes/`, `middleware/`, `plugins/` | Thin HTTP layer |
@@ -55,7 +59,8 @@ Shared lists are split by area, so parallel work stays in separate files: `core`
   Every write has a name for people as `panel.operation.<name>`, and every `details.reason` or zod `params.reason` a text as
   `errors.reason.<reason>`. `tests/app/texts.test.ts` finds missing ones.
 - **A table or column:** a new file `server/db/migrations/YYYYMMDDHHMM_what.sql`, and the same in
-  `schema/<area>.ts`. Never edit a migration that was released.
+  `schema/<area>.ts`. Never edit a migration that was released, and never remove, rename or forbid what the last release does
+  without a `-- safe since` comment (`docs/architecture.md`, "Changing the database").
 - **A setting or theme option:** a key with a default. Renaming or removing one needs a new document version
   and a step in `migrations` (`shared/documents.ts`).
 - **A permission:** in `shared/permissions/<area>.ts`, with the roles that have it besides the owner, and its name

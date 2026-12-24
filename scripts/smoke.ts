@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
@@ -15,10 +15,12 @@ import { startPostgres } from './postgres.ts'
 
 /**
  * Starts the built server on a new database and uses it over HTTP: setup, sign-in, a theme change and
- * its publication, an agent that signs in and does the same with an approval, then a restart. Run `npm run build` first.
+ * its publication, an agent that signs in and does the same with an approval, then a restart. Run `npm run build` first, or
+ * give a container image to use instead: npm run smoke -- --image hojreh:check
  */
+const image = process.argv[2] === '--image' ? process.argv[3] : undefined
 const entry = resolve(import.meta.dirname, '../.output/server/index.mjs')
-assert(existsSync(entry), 'Run `npm run build` first')
+assert(image || existsSync(entry), 'Run `npm run build` first')
 
 const folder = mkdtempSync(join(tmpdir(), 'hojreh-smoke-'))
 const database = await startPostgres(join(folder, 'postgres'), { keep: false })
@@ -36,13 +38,20 @@ const env = {
   HOJREH_URL: origin,
   HOJREH_SECRET_KEY: randomBytes(32).toString('base64'),
   HOJREH_DATA_DIR: folder,
+  HOJREH_UPDATE_CHECK: 'false',
 }
+// Only for an image: the files stay in a volume from one container to the next.
+const volume = `hojreh-smoke-${port}`
+const passed = Object.keys(env).filter(name => name !== 'PATH').flatMap(name => ['--env', name])
 let server: ChildProcess | undefined
 let log = ''
 
 function launch(overrides: Record<string, string> = {}) {
   log = ''
-  const child = spawn(process.execPath, [entry], { cwd: folder, env: { ...env, ...overrides } })
+  const values: NodeJS.ProcessEnv = { ...env, ...overrides }
+  const child = image
+    ? spawn('docker', ['run', '--rm', '--init', '--network=host', `--volume=${volume}:/data`, ...passed, image], { env: { ...values, HOJREH_DATA_DIR: '/data' } })
+    : spawn(process.execPath, [entry], { cwd: folder, env: values })
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => log += chunk)
   return child
 }
@@ -434,6 +443,7 @@ catch (error) {
 }
 finally {
   await stop()
+  if (image) spawnSync('docker', ['volume', 'rm', '--force', volume])
   await database.stop()
   rmSync(folder, { recursive: true, force: true })
 }

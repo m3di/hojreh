@@ -9,9 +9,17 @@ export interface Config {
   /** 32 bytes that encrypt stored secrets. */
   secretKey: Buffer
   setupToken: string | null
+  /** Uploads, backups and small files of the server. */
+  dataDir: string
   uploadsDir: string
   /** Read the visitor's address from X-Forwarded-For. Only right behind a proxy that sets it. */
   trustProxy: boolean
+  /** Save the shop before a new version changes the database. */
+  backupBeforeUpgrade: boolean
+  /** How many backups made by the command `hojreh backup` stay. */
+  backupsKept: number
+  /** Ask GitHub once a day whether there is a newer version. */
+  updateCheck: boolean
 }
 
 type Env = Record<string, string | undefined>
@@ -25,14 +33,9 @@ export function loadConfig(env: Env, options: { dev: boolean }): Config {
   if (!databaseUrl) problems.push('DATABASE_URL is required')
 
   let url = env.HOJREH_URL || (options.dev ? 'http://localhost:5173' : '')
-  try {
-    const parsed = new URL(url)
-    if (!/^https?:$/.test(parsed.protocol)) throw new Error('protocol')
-    url = parsed.origin
-  }
-  catch {
-    problems.push('HOJREH_URL must be the public address of the shop, such as https://shop.example')
-  }
+  // Caddy gets the same text. With a slash or a path it would answer only that one page.
+  if (/^https?:\/\/[^\s/\\?#@]+$/i.test(url) && URL.canParse(url)) url = new URL(url).origin
+  else problems.push('HOJREH_URL must be only the public address of the shop, such as https://shop.example, without a slash or anything else after it')
 
   const encodedKey = env.HOJREH_SECRET_KEY || (options.dev ? developmentKey(dataDir) : '')
   const secretKey = Buffer.from(encodedKey, 'base64')
@@ -43,14 +46,21 @@ export function loadConfig(env: Env, options: { dev: boolean }): Config {
   const setupToken = env.HOJREH_SETUP_TOKEN || null
   if (setupToken && setupToken.length < 20) problems.push('HOJREH_SETUP_TOKEN must have at least 20 characters')
 
+  const backupsKept = Number(env.HOJREH_BACKUPS_KEPT || 7)
+  if (!Number.isInteger(backupsKept) || backupsKept < 1) problems.push('HOJREH_BACKUPS_KEPT must be a whole number from 1')
+
   if (problems.length) throw new Error(`Configuration problems:\n- ${problems.join('\n- ')}`)
   return {
     databaseUrl,
     url,
     secretKey,
     setupToken,
+    dataDir,
     uploadsDir: join(dataDir, 'uploads'),
     trustProxy: env.HOJREH_TRUST_PROXY === 'true',
+    backupBeforeUpgrade: !options.dev && env.HOJREH_BACKUP_BEFORE_UPGRADE !== 'false',
+    backupsKept,
+    updateCheck: !options.dev && env.HOJREH_UPDATE_CHECK !== 'false',
   }
 }
 

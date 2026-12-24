@@ -57,6 +57,7 @@ approve its own request.
 - Tools follow tasks ("feature this category on the homepage"), not database tables.
 - Lists are short and paged; details are fetched by reference.
 - Errors say what was wrong and what would be accepted.
+- `system_get_version` tells the version, whether a newer one exists, and how the person with the server upgrades.
 - Theme, section and driver schemas are readable, so an agent can discover the options.
 - A guided setup prompt, `setup_shop`, takes a new install to a presentable shop.
 

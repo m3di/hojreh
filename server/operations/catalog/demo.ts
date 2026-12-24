@@ -20,7 +20,7 @@ interface DemoCategory {
 }
 
 const CATEGORIES: DemoCategory[] = [
-  { key: 'home', name: { fa: 'خانه', en: 'Home' }, picture: ['cushion', '#c98f6b'] },
+  { key: 'home', name: { fa: 'لوازم خانه', en: 'Home' }, picture: ['cushion', '#c98f6b'] },
   { key: 'kitchen', parent: 'home', name: { fa: 'آشپزخانه', en: 'Kitchen' }, picture: ['bowl', '#6f8f7a'] },
   { key: 'mugs', parent: 'kitchen', name: { fa: 'ماگ', en: 'Mugs' } },
   { key: 'lighting', parent: 'home', name: { fa: 'روشنایی', en: 'Lighting' }, picture: ['lamp', '#d9a441'] },

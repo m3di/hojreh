@@ -1,0 +1,149 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/m3di/hojreh
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The tag must match package.json, the changelog and the released migrations
+        id: check
+        run: node scripts/release.ts check "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: tag
+    uses: ./.github/workflows/ci.yaml
+
+  # Each image is built and checked on its own kind of machine. It is pushed first, without a tag, so that nobody gets it
+  # yet. What is downloaded again and checked is then the very image that gets the tags.
+  image:
+    needs: tag
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: docker buildx create --name release --driver docker-container
+      - name: Build and push, with where it came from and what is in it
+        env:
+          TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          docker buildx build --builder release --provenance=mode=max --sbom=true --metadata-file "$RUNNER_TEMP/image.json" \
+            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" .
+          digest=$(jq --raw-output '."containerimage.digest"' "$RUNNER_TEMP/image.json")
+          docker pull --quiet "$IMAGE@$digest"
+          docker tag "$IMAGE@$digest" hojreh:check
+          docker logout ghcr.io
+          mkdir "$RUNNER_TEMP/digests"
+          echo "$digest" > "$RUNNER_TEMP/digests/$ARCH"
+      - run: scripts/check-image.sh hojreh:check "${GITHUB_REF_NAME#v}"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests
+          retention-days: 7
+
+  publish:
+    needs: [tag, test, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Earlier tags, to see whether compose.yaml changed.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+      - name: Join the checked images under the full version
+        env:
+          TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          # Once a version is released, its image never changes, also when this job runs again.
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 && exit
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" \
+            "$IMAGE@$(cat "$RUNNER_TEMP/digests/amd64")" "$IMAGE@$(cat "$RUNNER_TEMP/digests/arm64")"
+      - name: Servers can download it without signing in
+        run: |
+          # An empty folder instead of the one with the sign-in.
+          DOCKER_CONFIG=$(mktemp -d) docker manifest inspect "$IMAGE:$VERSION" && exit
+          echo "::error::The image is not public. In the package's settings on GitHub, change its visibility to public, then run this job again."
+          exit 1
+      - name: Publish the release with its notes and what a server needs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.tag.outputs.prerelease }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 && exit
+          node scripts/release.ts notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          tags=$(node scripts/release.ts tags "$VERSION")
+          latest=false
+          if [[ " $tags " == *" latest "* ]]; then latest=true; fi
+          # GitHub renames files that begin with a dot.
+          cp .env.example "$RUNNER_TEMP/env.example"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" --prerelease="$PRERELEASE" --latest="$latest" \
+            compose.yaml "$RUNNER_TEMP/env.example"
+      # Last, and from the list of releases as it is now: running an old job again must not take servers back.
+      - name: Move the tags that servers follow
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(node scripts/release.ts tags "$VERSION")
+          for tag in $tags; do docker buildx imagetools create --tag "$IMAGE:$tag" "$IMAGE:$VERSION"; done
+          echo "Moved to $VERSION: ${tags:-none}"

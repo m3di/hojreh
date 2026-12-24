@@ -88,6 +88,7 @@ const loadSample = () => act(async () => {
     class="stack-wide"
   >
     <PanelHeader :title="t('panel.home.title', { name: staff?.name ?? '' })" />
+    <PanelVersion />
 
     <section
       v-if="left"

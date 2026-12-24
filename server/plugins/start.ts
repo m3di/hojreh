@@ -5,6 +5,7 @@ import { removeUnfinishedFiles } from '../drivers/storage/local'
 import { requireImageSupport } from '../operations/media/sharp'
 import { getConfig, getDb, startServices, stopServices } from '../runtime'
 import { trackStartup } from '../startup'
+import { startUpdateCheck } from '../updates'
 
 /** The SQL files are bundled with the server as Nitro assets (see `nuxt.config.ts`). */
 async function bundledMigrations(): Promise<Migration[]> {
@@ -19,12 +20,15 @@ async function bundledMigrations(): Promise<Migration[]> {
 
 export default defineNitroPlugin((nitro) => {
   let stopCleanup = () => {}
+  let stopUpdateCheck = () => {}
   const startedAt = new Date()
   const work = (async () => {
     await requireImageSupport()
-    await startServices(process.env, { dev: import.meta.dev, migrations: await bundledMigrations() })
+    const { version } = useRuntimeConfig().public
+    await startServices(process.env, { dev: import.meta.dev, version, migrations: await bundledMigrations() })
     await announceSetup()
     stopCleanup = startCleanup(getDb())
+    stopUpdateCheck = startUpdateCheck({ version, enabled: getConfig().updateCheck, dataDir: getConfig().dataDir })
     // Not worth stopping a shop for, and nothing waits for it.
     void removeUnfinishedFiles(getConfig().uploadsDir, startedAt)
       .catch((error: Error) => console.error(`[start] unfinished uploads were not removed: ${error.message}`))
@@ -37,6 +41,7 @@ export default defineNitroPlugin((nitro) => {
   })
   nitro.hooks.hook('close', async () => {
     stopCleanup()
+    stopUpdateCheck()
     await stopServices()
   })
 })

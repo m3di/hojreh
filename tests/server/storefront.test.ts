@@ -230,7 +230,7 @@ describe('sample data', () => {
     expect(total).toBe(9)
     for (const item of products) expect(item.image!.sources.length, item.title).toBeGreaterThan(1)
     const { categories } = await fresh.run(getPublicCategories, { language: 'fa' }, VISITOR)
-    expect(categories.map(item => item.name)).toEqual(['خانه', 'نوشت‌افزار'])
+    expect(categories.map(item => item.name)).toEqual(['لوازم خانه', 'نوشت‌افزار'])
     await fresh.pool.end()
   })
 })

@@ -1,0 +1,6 @@
+# Builds the image from this folder instead of downloading it:
+# docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  app:
+    image: hojreh:local
+    build: .
