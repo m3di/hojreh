@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { cpSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
 
@@ -20,6 +21,15 @@ export default defineNuxtConfig({
     // Scripts and styles are compressed once, at build time.
     compressPublicAssets: true,
     serverAssets: [{ baseName: 'migrations', dir: './db/migrations' }],
+    hooks: {
+      // The command `hojreh` runs without the server, from its source beside it.
+      compiled: ({ options }) => {
+        if (options.dev) return
+        for (const path of ['server/config.ts', 'server/backup', 'server/db/migrate.ts', 'shared/versions.ts']) {
+          cpSync(join(import.meta.dirname, path), join(options.output.dir, path), { recursive: true })
+        }
+      },
+    },
   },
   typescript: {
     strict: true,

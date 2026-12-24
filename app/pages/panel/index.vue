@@ -104,6 +104,7 @@ const loadSample = () => act(async () => {
     class="stack-wide"
   >
     <PanelHeader :title="t('panel.home.title', { name: staff?.name ?? '' })" />
+    <PanelVersion />
 
     <NuxtLink
       v-for="item in warnings"

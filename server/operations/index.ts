@@ -13,6 +13,7 @@ import { sellingOperations } from './selling'
 import { settingsOperations } from './settings'
 import { staffOperations } from './staff'
 import { storefrontOperations } from './storefront'
+import { systemOperations } from './system'
 import { themeOperations } from './theme'
 
 /** Every operation, listed by area. Add yours to its area's list. */
@@ -30,6 +31,7 @@ const all = [
   ...sellingOperations,
   ...ordersOperations,
   ...paymentsOperations,
+  ...systemOperations,
 ] as const
 
 export const registry = activateRegistry(createRegistry(all as unknown as AnyOperation[]))

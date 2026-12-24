@@ -1,9 +1,10 @@
 import type pg from 'pg'
+import { backupBeforeUpgrade, goBack } from './backup/before-upgrade'
 import { configWarnings, loadConfig } from './config'
 import type { Config } from './config'
 import { createDatabase } from './db/client'
 import type { Database } from './db/client'
-import { migrate } from './db/migrate'
+import { installedVersion, migrate } from './db/migrate'
 import type { Migration } from './db/migrate'
 import { loadDriver } from './drivers/registry'
 import type { DriverKind, DriverRuntime } from './drivers/types'
@@ -49,6 +50,7 @@ export function getDriverRuntime(): DriverRuntime {
 
 export async function startServices(env: Record<string, string | undefined>, options: {
   dev: boolean
+  version: string
   migrations: Migration[]
 }): Promise<void> {
   const config = loadConfig(env, options)
@@ -56,7 +58,14 @@ export async function startServices(env: Record<string, string | undefined>, opt
   const { pool, db } = createDatabase(config.databaseUrl)
   try {
     await waitForDatabase(pool)
-    const applied = await migrate(pool, options.migrations)
+    const backup = await backupBeforeUpgrade(pool, config, options)
+    const before = await installedVersion(pool)
+    const applied = await migrate(pool, options.migrations, options.version).catch(async (error: Error) => {
+      await backup.failed()
+      throw new Error(options.dev ? error.message : `${error.message}\n${goBack(before?.current ?? null)}`, { cause: error })
+    })
+    // The shop can run without this. The next start tries again.
+    await backup.finished().catch((error: Error) => console.error(`[backup] old backups were not removed: ${error.message}`))
     if (applied.length) console.info(`[db] applied ${applied.join(', ')}`)
   }
   catch (error) {

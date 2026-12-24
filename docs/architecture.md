@@ -80,6 +80,42 @@ as `[personal]` or `[personal, changed]`.
 - **References** such as `P-142` or `home/section-3` are short, stable and visible in the panel, so a
   person can name a thing to their agent. Products are `P-`, variants `V-`, categories `C-`, media `M-`.
 
+## Changing the database
+
+Migrations run at start, in one transaction. A release only adds to the database, so that the version before it still runs
+after a rollback. What is no longer used goes in a later release: first release a version that does not use it, then remove
+it with a comment right before **each** such statement. It names the oldest finished release that can live with it, and why:
+
+```sql
+-- safe since 0.2.0: products.old_name is unused
+alter table products drop column old_name;
+```
+
+`tests/server/releasing.test.ts` refuses, without that comment, everything that drops, renames, moves or deletes, changes a
+type, or makes writes fail that worked before: required columns, checks, unique indexes, foreign keys, triggers. It also refuses
+every edit of a migration listed in `server/db/released.json`, which preparing a release fills. Tables that the same file
+creates are free. Before the first finished release only that last rule counts. The test reads the text of a statement, so
+it cannot see a changed meaning; `scripts/upgrade.ts` finds that only for what it uses.
+
+The table `app_version` holds the version that runs, the one before, and the oldest that can: the newest `safe since` that was
+applied. `server/db/migrate.ts` creates it, not a migration. An older version refuses to start and changes nothing.
+Releases from before that table do not look at it. The notes of a release end with the same limit, which the update check reads.
+
+**PostgreSQL itself** stays at 18 in `compose.yaml` and in the image, which has `pg_dump` and `pg_restore` of that version.
+Another major version cannot read the files, and an upgrade never replaces `compose.yaml` on a server, so `latest` cannot change
+it. Moving to one needs a release with steps of its own: export with the old version, start the new database on an empty
+volume, restore. The image must then work with both.
+
+## Backups
+
+`server/backup/` saves the database with `pg_dump` and the uploads as hard links. Files are stored before the row that names
+them, deleted after it, and never change, so those linked right before and right after the moment that the dump shows
+are all it needs. A checksum per file is kept, because a hard link shares any damage with the original. An automatic backup
+is marked until its upgrade is saved, and only then do older ones go. All this runs in the server before an upgrade,
+and as the command `hojreh` from its source beside the built server, so it imports only Node's own modules, `pg` and
+the files that `nuxt.config.ts` copies. A restore replaces the database in one transaction. `HOJREH_SECRET_KEY` is not in a
+backup; a fingerprint of it is, so that a wrong key is noticed.
+
 ## Media
 
 - The type is detected from the content. Names and content types are ignored, and SVG is refused.
