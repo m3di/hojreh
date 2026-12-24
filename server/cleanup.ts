@@ -1,7 +1,7 @@
 import { lt } from 'drizzle-orm'
 import { unusedClients } from './auth/oauth'
 import type { Database } from './db/client'
-import { approvals, mcpTokens, oauthClients, oauthCodes, requests, sessions, themePreviews } from './db/schema'
+import { approvals, mcpTokens, mediaUploads, oauthClients, oauthCodes, requests, sessions, themePreviews } from './db/schema'
 import { REQUEST_LIFE } from './operations/request-id'
 import { toOperationError } from './operations/runner'
 
@@ -18,6 +18,8 @@ export async function removeExpired(db: Database, now = Date.now()): Promise<voi
   // Kept for a day after their five minutes, to notice a second use.
   await db.delete(oauthCodes).where(lt(oauthCodes.expiresAt, ago(DAY)))
   await db.delete(oauthClients).where(unusedClients(db, ago(7 * DAY)))
+  // Kept for a day too, so that an agent learns that its address expired or was used.
+  await db.delete(mediaUploads).where(lt(mediaUploads.expiresAt, ago(DAY)))
   // The panel shows what was decided for a while. The audit log keeps it for good.
   await db.delete(approvals).where(lt(approvals.expiresAt, ago(90 * DAY)))
 }

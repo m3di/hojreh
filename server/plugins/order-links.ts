@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { isPrivatePage } from '../security/path'
 
 declare module 'h3' {
   interface H3EventContext {
@@ -16,7 +17,7 @@ function hideOrderKey(event: H3Event): void {
   if (!query) return
   const values = new URLSearchParams(query)
   const key = values.get('key')
-  if (key === null || !/^\/+[a-z]{2}\/+order(?:\/|$)/i.test(path)) return
+  if (key === null || !isPrivatePage(path)) return
   values.delete('key')
   event.context.orderKey = key.slice(0, 100)
   event.node.req.url = values.size ? `${path}?${values}` : path

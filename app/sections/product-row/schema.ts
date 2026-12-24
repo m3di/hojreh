@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { heading } from '../../../shared/theme/parts'
+import { heading, link } from '../../../shared/theme/parts'
 import { storedReference } from '../../../shared/references'
 import { defineSection } from '../../../shared/theme/section'
 
@@ -15,6 +15,7 @@ export const productRow = defineSection({
     count: z.int().min(1).max(24).default(8).describe('At most this many products'),
     layout: z.enum(['grid', 'scroll']).default('grid').describe('grid: in rows. scroll: one row that is swiped sideways'),
     showAll: z.boolean().default(true).describe('Link to the category, or to all products'),
+    showAllLink: link.nullable().default(null).describe('Where that link leads instead, such as a category (C-3) or a path (/products?max=7000000). Nothing is linked when it is hidden or deleted'),
   }).refine(value => value.source !== 'category' || value.category !== null, 'source category needs a category, such as C-3')
     .refine(value => value.source !== 'chosen' || value.products.length > 0, 'source chosen needs products, such as ["P-12"]'),
   shown: ['heading', 'layout', 'showAll'],

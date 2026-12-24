@@ -9,7 +9,7 @@ const { pick, t } = useLanguage()
   <div class="wrap">
     <SectionHeading
       :text="pick(settings.heading)"
-      :link="settings.showAll ? { href: data.href, label: t('shop.seeAll') } : null"
+      :link="settings.showAll && data.href ? { href: data.href, label: t('shop.seeAll') } : null"
     />
     <ProductGrid
       :products="data.products"

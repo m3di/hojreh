@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { and, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { deliveryPrice } from '../../../shared/delivery'
+import { deliveryMoney, deliveryPrice, isCollected } from '../../../shared/delivery'
 import { LANGUAGE_CODES } from '../../../shared/languages'
 import { secretField } from '../../../shared/private-fields'
 import { referenceField, toReference } from '../../../shared/references'
@@ -133,9 +133,11 @@ export const isChanged = (line: Line) => line.quantity !== line.wanted || line.p
  * Names exactly these goods at these prices. The checkout sends it back, so that nobody orders something they have not
  * seen, such as after a change in another tab that costs the same.
  */
-export function fingerprintOf({ lines, discount }: Pick<Basket, 'lines' | 'discount'>): string {
+export function fingerprintOf({ lines, discount, selling }: Pick<Basket, 'lines' | 'discount' | 'selling'>): string {
   const goods = lines.map(line => [line.variantId, line.quantity, line.price]).sort((a, b) => a[0]! - b[0]!)
-  return createHash('sha256').update(JSON.stringify([goods, discount?.code ?? null, discount?.amount ?? 0])).digest('base64url').slice(0, 22)
+  // Free delivery and one that the carrier collects make the same total.
+  const collected = selling.delivery.filter(method => method.active && method.priceType === 'collect').map(method => method.id)
+  return createHash('sha256').update(JSON.stringify([goods, discount?.code ?? null, discount?.amount ?? 0, ...collected.length ? [collected] : []])).digest('base64url').slice(0, 22)
 }
 
 /** The basket as the browser gets it. */
@@ -175,9 +177,9 @@ export async function basketView(ctx: OperationContext, basket: Basket, reader: 
       name: text(method.name),
       description: text(method.description),
       regions: method.regions,
-      price: money(deliveryPrice(method, goods)),
+      price: deliveryMoney(deliveryPrice(method, goods), isCollected(method, goods)),
       /** How much more has to be in the basket for it to be free. Null when it is free already or never. */
-      freeAfter: method.freeOver !== null && goods < method.freeOver && method.price > 0 ? money(method.freeOver - goods) : null,
+      freeAfter: method.freeOver !== null && goods < method.freeOver && method.price !== 0 ? money(method.freeOver - goods) : null,
     })),
     minimum: subtotal < selling.limits.minimum ? money(selling.limits.minimum) : null,
     ordering: { open: selling.ordering.open, message: text(selling.ordering.message) },

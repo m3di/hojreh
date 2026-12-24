@@ -1,7 +1,7 @@
 import { and, eq, gt, inArray, isNull } from 'drizzle-orm'
 import type { Permission, Role } from '../../shared/permissions'
 import type { Database, Transaction } from '../db/client'
-import { approvals, mcpConnections, mcpTokens, staff, themePreviews } from '../db/schema'
+import { approvals, mcpConnections, mcpTokens, mediaUploads, staff, themePreviews } from '../db/schema'
 import type { Actor } from '../operations/actor'
 import { hashToken, newReference } from '../security/tokens'
 
@@ -61,7 +61,7 @@ export async function readConnection(db: Database, token: string, resource: stri
 }
 
 /**
- * Ends a connection at once, with its tokens, preview links and waiting requests. The caller records it in the
+ * Ends a connection at once, with its tokens, preview links, upload addresses and waiting requests. The caller records it in the
  * audit log. Returns false when it had already ended.
  */
 export async function endConnection(tx: Transaction, id: string, by: { now: Date, label: string }): Promise<boolean> {
@@ -69,6 +69,7 @@ export async function endConnection(tx: Transaction, id: string, by: { now: Date
     .where(and(eq(mcpConnections.id, id), isNull(mcpConnections.revokedAt))).returning({ id: mcpConnections.id })
   if (!ended.length) return false
   await tx.delete(mcpTokens).where(eq(mcpTokens.connectionId, id))
+  await tx.delete(mediaUploads).where(eq(mediaUploads.connectionId, id))
   await tx.delete(themePreviews).where(eq(themePreviews.connectionId, id))
   await tx.update(approvals).set({ status: 'rejected', decidedAt: by.now, decidedBy: by.label })
     .where(and(eq(approvals.connectionId, id), eq(approvals.status, 'pending')))

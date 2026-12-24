@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Translated } from '#shared/translated'
+import { visibleText } from '#shared/visible-text'
 
 /** What a waiting request would change: its summary first, then every change, a page at a time. */
 interface Request {
@@ -9,12 +10,17 @@ interface Request {
   summary: { name: string, value: string | number, kind?: 'money' | 'percent' }[]
   titles: Record<string, Translated>
   notes: string[]
+  /** Null for somebody who may not see customers. */
+  writtenByAgent: { field: string, text: string | null }[]
+  requestedBy: string
 }
 const props = defineProps<{ request: Request }>()
 
 const { t, money, language } = useLanguage()
 const operation = useOperation()
 const { busy, problem, act } = useAction()
+const { pathLabel } = useFieldText()
+const { actorName } = useActivityText()
 
 const PAGE = 50
 const page = ref(0)
@@ -69,6 +75,21 @@ function factValue({ value, kind }: Request['summary'][number]): string {
         <dd><bdi>{{ factValue(fact) }}</bdi></dd>
       </div>
     </dl>
+    <figure
+      v-for="{ field, text } in request.writtenByAgent"
+      :key="field"
+      class="agent-text"
+    >
+      <figcaption>
+        <strong>{{ pathLabel(field) }}</strong> · {{ t('panel.approvals.written', { who: actorName(request.requestedBy) }) }}
+      </figcaption>
+      <blockquote v-if="text !== null">
+        <bdi dir="auto">{{ visibleText(text) }}</bdi>
+      </blockquote>
+      <p v-else>
+        {{ t('panel.approvals.written.hidden') }}
+      </p>
+    </figure>
     <nav
       v-if="pages > 1"
       class="pages"
@@ -118,6 +139,10 @@ function factValue({ value, kind }: Request['summary'][number]): string {
 .summary { display: flex; flex-wrap: wrap; gap: 0.5rem calc(var(--space) * 2); margin-block: 0 var(--space); padding: var(--space); border-radius: var(--radius); background: var(--color-surface-sunken); }
 .summary dt { color: var(--color-text-muted); font-size: 0.875rem; }
 .summary dd { margin: 0; font-weight: 600; }
+.agent-text { margin: 0 0 var(--space); padding: var(--space); border: 1px dashed var(--color-border-control); border-radius: var(--radius); }
+.agent-text p { margin: 0.5rem 0 0; }
+blockquote { margin: 0.5rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+blockquote bdi { display: block; }
 .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem var(--space); margin-block-end: var(--space); }
 select { min-block-size: 44px; padding-inline: 0.5rem; border: 1px solid var(--color-border-control); border-radius: var(--radius); background: var(--color-surface); color: inherit; font: inherit; }
 </style>

@@ -7,11 +7,16 @@ const { t, language, money } = useLanguage()
 const { busy } = useBasket()
 const prices = computed(() => props.basket.delivery.map(method => method.price).sort((a, b) => a.amount - b.amount))
 /** Known here already when every way costs the same. Otherwise it depends on the address. */
-const delivery = computed(() => prices.value.length && prices.value[0]!.amount === prices.value.at(-1)!.amount ? prices.value[0]! : null)
+const delivery = computed(() => {
+  const [cheapest, ...others] = prices.value
+  return cheapest && others.every(price => price.amount === cheapest.amount && !price.collect === !cheapest.collect) ? cheapest : null
+})
 const later = computed(() => {
   const [cheapest] = prices.value
   if (!cheapest || delivery.value) return null
-  return cheapest.amount ? t('shop.basket.delivery.fromLater', { price: money(cheapest) }) : t('shop.basket.delivery.later')
+  // Where the carrier collects some of them, the shop does not know the lowest price.
+  const known = cheapest.amount && !prices.value.some(price => price.collect)
+  return known ? t('shop.basket.delivery.fromLater', { price: money(cheapest) }) : t('shop.basket.delivery.later')
 })
 const total = computed(() => ({ ...props.basket.goods, amount: props.basket.goods.amount + (delivery.value?.amount ?? 0) }))
 /** The way of delivery that becomes free with the least more. */

@@ -15,6 +15,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
   bulk prices, media library, theme editor with preview and versions, settings, staff and accounts, driver settings
 - Panel pages for the shop's own pages and for the links in the header and footer
 - A change that is sent again after its answer got lost is done once
+- Agents can send photos and videos from their own computer, to addresses that work once
+- Delivery whose price the carrier collects at the door, shown as such everywhere and never added to the total
+- Opening hours and links to social networks and messengers in the contact details
 - MCP endpoint with OAuth and personal tokens, approvals, connections and activity in the panel, theme previews,
   tools for the header and single sections, a guided setup prompt, and friction reports
 - Selling: basket, delivery methods by province, order limits, a pause for the whole shop, discount codes, guest checkout,
@@ -30,5 +33,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 - A point to keep in view for each photo; round basket buttons and a mark for new products; photos to switch in the spotlight;
   line drawings for categories; a button for light and dark; footer columns and trust seals; facts and texts on every product
   page; a section with questions and answers; basket and checkout show a total from the start
+- Agents need approval to cut a price by more than half or to make a discount code worth more than half
+- Changing one's password also ends one's agents, unless unticked
 - Storefront: homepage sections, product lists with filters, category, product and search pages, a category menu,
   the shop's description and contact details, every header combination, four ready-made looks, pages of the shop's own, links in the header and footer, and addresses, structured data and sitemaps for search engines

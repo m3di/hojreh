@@ -1,3 +1,4 @@
+import type { DeliveryPricing } from '#shared/delivery'
 import type { DeliveryMethod, Selling } from '#shared/selling'
 import type { Translated } from '#shared/translated'
 import type { Problem } from '../utils/failure'
@@ -7,6 +8,7 @@ export interface DeliveryForm {
   id: string
   name: Translated
   description: Translated
+  priceType: DeliveryPricing['priceType']
   price: number | null
   freeOver: number | null
   area: 'all' | 'some' | 'none'
@@ -40,6 +42,7 @@ export function toSellingForm({ ordering, limits, hold, workingDays, delivery }:
 
 export const toDelivery = (list: DeliveryForm[]) => list.map(({ area, provinces, others, ...method }) => ({
   ...method,
+  price: method.priceType === 'collect' ? null : method.price,
   name: filled(method.name),
   description: filled(method.description),
   regions: [...area === 'none' ? [] : [{ country: HOME, provinces: area === 'some' ? provinces : [] }], ...others],
@@ -51,7 +54,7 @@ const filled = (text: Translated): Translated => Object.fromEntries(Object.entri
 export function newDelivery(id: string, taken: string[], values: Partial<DeliveryForm> = {}): DeliveryForm {
   let free = id
   for (let count = 2; taken.includes(free); count++) free = `${id}-${count}`
-  return { id: free, name: {}, description: {}, price: null, freeOver: null, area: 'all', provinces: [], others: [], active: true, ...values }
+  return { id: free, name: {}, description: {}, priceType: 'fixed', price: null, freeOver: null, area: 'all', provinces: [], others: [], active: true, ...values }
 }
 
 /** The smallest and largest number of each field. The server has the same limits. */
@@ -78,7 +81,8 @@ export function checkSelling(form: SellingForm): Record<string, Problem> {
   form.delivery.forEach((method, index) => {
     const at = `delivery.${index}`
     if (!Object.keys(filled(method.name)).length) problems[`${at}.name`] = { key: 'errors.fault.required' }
-    if (method.price === null) problems[`${at}.price`] = { key: 'panel.selling.price.needed' }
+    if (method.priceType === 'collect') { /* The carrier's price, which nobody enters. */ }
+    else if (method.price === null) problems[`${at}.price`] = { key: 'panel.selling.price.needed' }
     else if (Number.isNaN(method.price)) problems[`${at}.price`] = { key: 'errors.issue.not_amount' }
     if (Number.isNaN(method.freeOver)) problems[`${at}.freeOver`] = { key: 'errors.issue.not_amount' }
     if (method.area === 'some' && !method.provinces.length) problems[`${at}.provinces`] = { key: 'panel.selling.provinces.needed' }

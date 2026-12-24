@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { localizeDigits } from '#shared/digits'
 import { categoryPath, findOrderPath, homePath, productsPath, searchPath } from '#shared/paths'
+import { socialLinks } from '#shared/social'
 
 const shop = useShop()
 const { t, pick, language } = useLanguage()
@@ -12,6 +13,8 @@ const seals = computed(() => shop.value.links[language.value]?.seals ?? [])
 const about = computed(() => pick(shop.value.variants.footerText) || pick(shop.value.settings.description))
 const contact = computed(() => shop.value.settings.contact)
 const address = computed(() => pick(contact.value.address))
+const hours = computed(() => pick(contact.value.hours))
+const social = computed(() => socialLinks(contact.value.social))
 const columns = computed(() => shop.value.variants.footer === 'columns')
 </script>
 
@@ -29,7 +32,7 @@ const columns = computed(() => shop.value.variants.footer === 'columns')
         </p>
       </div>
       <address
-        v-if="contact.phone || contact.email || address"
+        v-if="contact.phone || contact.email || address || hours || social.length"
         class="contact"
       >
         <h2 v-if="columns">
@@ -47,6 +50,15 @@ const columns = computed(() => shop.value.variants.footer === 'columns')
         <p v-if="address">
           {{ address }}
         </p>
+        <p v-if="hours">
+          <span class="visually-hidden">{{ t('shop.contact.hours') }}: </span>{{ hours }}
+        </p>
+        <a
+          v-for="item in social"
+          :key="item.id"
+          :href="item.href"
+          rel="me noopener"
+        >{{ t(`shop.social.${item.id}`) }}</a>
       </address>
       <nav
         v-if="columns && menu.length && !own.length"

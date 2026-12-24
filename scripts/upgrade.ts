@@ -236,11 +236,14 @@ try {
   // What the earlier version does not know, so that it meets such rows.
   const page = await shop.operation('pages.create', { title: { en: 'About', fa: 'درباره' }, sections: [] })
   await shop.operation('pages.publish', { page: page.ref })
+  await shop.operation('settings.update', { patch: { contact: { hours: { en: '10 to 20' }, social: { telegram: '@sample' } } } })
   await work(shop, 'Changed after the upgrade')
   if (!soldBefore) {
     await placeOrders(shop)
     step('orders can be placed after the upgrade')
   }
+  const { doc: { delivery } } = await shop.operation('selling.get')
+  await shop.operation('selling.update', { patch: { delivery: [...delivery, { id: 'freight', name: { en: 'Freight' }, priceType: 'collect' }] } })
   memory = await remember(shop)
   assert.equal(memory.orders?.length, 2)
   const refusal = await first.start(versions.old).then(() => null, (error: Error) => error.message)

@@ -148,7 +148,7 @@ export const getOrder = defineOperation({
       })),
       subtotal: order.subtotal,
       discount: order.discountCode === null ? null : { code: order.discountCode, amount: order.discount },
-      delivery: { id: order.deliveryId, name: order.deliveryName, price: order.deliveryPrice },
+      delivery: { id: order.deliveryId, name: order.deliveryName, price: order.deliveryPrice, /** The carrier collects its price from the customer. It is not in the total. */ collect: order.deliveryCollect },
       total: order.total,
       paid,
       refunded,

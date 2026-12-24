@@ -25,7 +25,7 @@
   "shop.basket.discount": "Discount {code}",
   "shop.basket.delivery": "Delivery",
   "shop.basket.delivery.free": "Free",
-  "shop.basket.delivery.from": "From {price}",
+  "shop.basket.delivery.collect": "You pay the carrier on delivery",
   "shop.basket.delivery.later": "After you choose the province",
   "shop.basket.delivery.laterAddress": "After you enter the address",
   "shop.basket.delivery.laterWay": "After you choose how it is sent",

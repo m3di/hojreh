@@ -3,14 +3,13 @@ import { z } from 'zod'
 import { ROLES } from '../../../shared/permissions'
 import type { Role } from '../../../shared/permissions'
 import { secretField } from '../../../shared/private-fields'
-import { endConnection } from '../../auth/connections'
 import { hashPassword } from '../../auth/password'
-import { installation, mcpConnections, staff } from '../../db/schema'
-import { actorLabel, staffIdOf } from '../actor'
+import { installation, staff } from '../../db/schema'
+import { staffIdOf } from '../actor'
 import { defineOperation } from '../define'
 import type { OperationContext } from '../define'
 import { OperationError } from '../errors'
-import { accountOperations, endSessions } from './account'
+import { accountOperations, endAgents, endSessions } from './account'
 
 const nameField = z.string().trim().min(1).max(100)
 const emailField = z.email().max(200).transform(value => value.toLowerCase())
@@ -89,17 +88,6 @@ async function lockAccount(ctx: OperationContext, id: string) {
     throw new OperationError('forbidden', 'Only an owner manages accounts')
   }
   return { row, isLastOwner: owners.length === 1 && owners[0]!.id === id }
-}
-
-/** Ends all agents of a person for good. Returns how many. */
-async function endAgents(ctx: OperationContext, staffId: string): Promise<number> {
-  const active = await ctx.db.select({ id: mcpConnections.id }).from(mcpConnections)
-    .where(and(eq(mcpConnections.staffId, staffId), isNull(mcpConnections.revokedAt))).orderBy(mcpConnections.id)
-  let ended = 0
-  for (const { id } of active) {
-    if (await endConnection(ctx.db, id, { now: ctx.now, label: actorLabel(ctx.actor) })) ended++
-  }
-  return ended
 }
 
 function refuseOwn(ctx: OperationContext, id: string, what: string) {

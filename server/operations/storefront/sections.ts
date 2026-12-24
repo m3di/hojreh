@@ -94,7 +94,7 @@ const resolvers = {
     return tiles.length ? { tiles } : null
   },
 
-  'product-row': async ({ source, category, products: chosen, count }: Settings<'product-row'>, page: Page) => {
+  'product-row': async ({ source, category, products: chosen, count, showAllLink }: Settings<'product-row'>, page: Page) => {
     const newest = async (categoryIds?: number[]) =>
       (await listProductCards(page.ctx, { categoryIds }, { available: false, options: {}, limit: count }, page.reader)).products
     let cards: ProductCard[] = []
@@ -107,7 +107,7 @@ const resolvers = {
       cards = await newest(withDescendants(node).filter(item => item.shown).map(item => item.row.id))
       href = categoryPath(page.reader.language, slugIn(node.row.slug, page.reader))
     }
-    return cards.length ? { products: cards, href } : null
+    return cards.length ? { products: cards, href: showAllLink ? page.href(showAllLink) : href } : null
   },
 
   'product-spotlight': async (settings: Settings<'product-spotlight'>, page: Page) => {
@@ -165,7 +165,7 @@ export async function resolveSections(ctx: OperationContext, reader: Reader, all
   const media = publicMedia(await loadMedia(ctx, mediaNamedIn(sections)), reader.language, reader.fallback)
   const links = await lookUpLinks(ctx, sections.flatMap(({ type, settings }) => type === 'hero' || type === 'banner'
     ? [...settings.buttons.map(button => button.link), ...type === 'hero' ? settings.media.map(item => item.link) : []]
-    : []), tree)
+    : type === 'product-row' ? [settings.showAllLink] : []), tree)
   const shared: Page = {
     ctx,
     reader,

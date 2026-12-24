@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { z } from 'zod'
 import { PERMISSIONS, ROLE_PERMISSIONS } from '../../shared/permissions'
 import { personalField, secretField } from '../../shared/private-fields'
+import { personal } from '../../server/security/redact'
 import type { Database } from '../../server/db/client'
 import { auditLog, secrets } from '../../server/db/schema'
 import { registry } from '../../server/operations'
@@ -193,13 +194,12 @@ describe('personal data', () => {
       note: z.string(),
     }),
     async run(ctx, input) {
-      ctx.markPersonal({ name: 'Leila Karimi' })
       ctx.audit({
         target: 'O-1',
-        before: { phone: '09120000000', address: input.address, status: 'new', recipient: 'Leila Karimi', postcode: null },
+        before: { phone: '09120000000', address: input.address, status: 'new', recipient: personal('Leila Karimi'), postcode: null },
         after: {
-          ...input, status: 'placed', recipient: 'Leila Karimi', postcode: null,
-          summary: `Order for Leila Karimi, call ${input.phone}`, copied: [input.address.street, 7],
+          ...input, status: 'placed', recipient: personal('Leila Karimi'), postcode: null, amount: 7,
+          summary: personal(`Order for Leila Karimi, call ${input.phone}`), copied: [personal(input.address.street)],
         },
       })
       return null
@@ -215,7 +215,9 @@ describe('personal data', () => {
     })
     expect(row!.after).toEqual({
       phone: '[personal, changed]', address: '[personal]', note: 'ring twice', status: 'placed', recipient: '[personal]', postcode: null,
-      summary: '[personal, changed]', copied: ['[personal, changed]', '[personal, changed]'],
+      summary: '[personal, changed]', copied: ['[personal, changed]'],
+      // The same as the plate, but nobody marked it: what one field holds never hides another.
+      amount: 7,
     })
     expect(JSON.stringify(row)).not.toMatch(/0912|0935|Leila|Bagh|Yazd/)
   })

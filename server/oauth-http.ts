@@ -4,6 +4,7 @@ import { OAuthError } from './auth/oauth'
 import { visitorAddress } from './http'
 import type { OperationError } from './operations/errors'
 import { toOperationError } from './operations/runner'
+import { limitKey } from './security/address'
 import { createRateLimiter } from './security/rate-limit'
 
 /** An endpoint that programs call without cookies. Errors have the form that OAuth clients expect. */
@@ -12,7 +13,7 @@ export function defineOAuth<Output>(options: { perMinute: number }, handler: (ev
   return defineEventHandler(async (event) => {
     setResponseHeaders(event, { 'cache-control': 'no-store', 'pragma': 'no-cache' })
     try {
-      const wait = attempts.hit(visitorAddress(event))
+      const wait = attempts.hit(limitKey(visitorAddress(event)))
       if (wait) {
         setResponseHeader(event, 'retry-after', wait)
         throw new OAuthError('temporarily_unavailable', 'Too many attempts', 429)

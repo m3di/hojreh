@@ -39,7 +39,7 @@ export function useLanguage() {
 }
 
 export function isPanelPath(path: string): boolean {
-  return /^\/panel(?:\/|$)/.test(path)
+  return /^\/panel(?:\/|$)/i.test(path)
 }
 
 /** The panel has no language in its address, so each person's choice is kept in a cookie. */

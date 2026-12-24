@@ -34,6 +34,7 @@ const form = reactive<Record<ContactField, string>>({
 const delivery = ref('')
 const payment = ref('')
 
+const deliveryText = useDeliveryText()
 const names = computed(() => new Intl.DisplayNames([language.value], { type: 'region' }))
 const countries = computed(() => checkout.value.countries.map(({ code }) => ({ value: code, label: names.value.of(code) ?? code })))
 const provinces = computed(() => checkout.value.countries.find(item => item.code === form.country)?.provinces?.map(({ id, name }) => ({ value: id, label: name })))
@@ -294,7 +295,7 @@ const stopped = computed(() => !view.value.ordering.open || view.value.changed |
               <b>{{ method.name }}</b>
               <small v-if="method.description">{{ method.description }}</small>
             </span>
-            <bdi>{{ method.price.amount ? money(method.price) : t('shop.basket.delivery.free') }}</bdi>
+            <bdi>{{ deliveryText(method.price) }}</bdi>
           </label>
           <p
             id="delivery-problem"

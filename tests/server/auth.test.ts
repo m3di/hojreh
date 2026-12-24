@@ -99,6 +99,36 @@ describe('login and sessions', () => {
     expect(disabled).toEqual(wrong)
   })
 
+  it('counts every address of one IPv6 connection as one', async () => {
+    const login = createLogin(db)
+    for (let index = 0; index < 5; index++) await login({ email: account.email, password: 'nope', address: `2001:db8:1:2::${index}` }).catch(() => {})
+    await expect(login({ email: account.email, password: PASSWORD, address: '2001:db8:1:2:ffff::9' })).rejects.toMatchObject({ code: 'rate_limited' })
+    await expect(login({ email: account.email, password: PASSWORD, address: '2001:db8:1:3::1' })).resolves.toBeTypeOf('string')
+  })
+
+  it('lets staff in while strangers keep the queue for passwords full', async () => {
+    const login = createLogin(db)
+    // One provider's customer has many /64, and other strangers each have an address of their own.
+    const flood = Array.from({ length: 120 }, (_, index) => login({
+      email: `x${index}@example.com`, password: 'nope', address: index % 2 ? `2001:db8:9:${index}::1` : `203.0.113.${index}`,
+    }).catch(error => [error.code, error.details?.reason]))
+    const me = login({ email: account.email, password: PASSWORD, address: '198.51.100.7' })
+    // Nobody has signed in from there, so a full queue may refuse it by chance. A few tries are enough.
+    const token = await me.catch(async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const result = await login({ email: account.email, password: PASSWORD, address: '198.51.100.7' }).catch(() => null)
+        if (result) return result
+      }
+    })
+    expect(token).toBeTypeOf('string')
+    const outcomes = await Promise.all(flood)
+    expect(outcomes.filter(([code, reason]) => code === 'rate_limited' && reason === 'busy').length).toBeGreaterThan(50)
+    // From now on this network goes ahead of strangers.
+    const more = Array.from({ length: 120 }, (_, index) => login({ email: `y${index}@example.com`, password: 'nope', address: `203.0.113.${index}` }).catch(() => {}))
+    await expect(login({ email: account.email, password: PASSWORD, address: '198.51.100.7' })).resolves.toBeTypeOf('string')
+    await Promise.all(more)
+  }, 60_000)
+
   it('stops guesses from one address, also parallel ones, without locking out others', async () => {
     const login = createLogin(db)
     const guesses = await Promise.allSettled(Array.from({ length: 8 }, () => login({ email: account.email, password: 'nope', address: 'bad' })))

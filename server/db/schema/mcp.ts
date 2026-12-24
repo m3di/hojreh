@@ -7,6 +7,8 @@ export const oauthClients = pgTable('oauth_clients', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   redirectUris: jsonb('redirect_uris').$type<string[]>().notNull(),
+  /** Keyed hash of the network that registered it. */
+  source: text('source'),
   createdAt: at('created_at').notNull().defaultNow(),
 })
 
@@ -69,6 +71,17 @@ export const approvals = pgTable('approvals', {
   decidedBy: text('decided_by'),
   error: jsonb('error').$type<{ code: string, message: string }>(),
 }, table => [index('approvals_created_at_idx').on(table.createdAt), index('approvals_connection_id_idx').on(table.connectionId)])
+
+/** Where an agent sends one file from its own computer. */
+export const mediaUploads = pgTable('media_uploads', {
+  tokenHash: text('token_hash').primaryKey(),
+  connectionId: text('connection_id').notNull().references(() => mcpConnections.id, { onDelete: 'cascade' }),
+  kind: text('kind').$type<'image' | 'video'>().notNull(),
+  details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: at('created_at').notNull().defaultNow(),
+  expiresAt: at('expires_at').notNull(),
+  mediaRef: text('media_ref'),
+}, table => [index('media_uploads_connection_id_idx').on(table.connectionId), index('media_uploads_expires_at_idx').on(table.expiresAt)])
 
 export const themePreviews = pgTable('theme_previews', {
   tokenHash: text('token_hash').primaryKey(),

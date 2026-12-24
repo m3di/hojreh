@@ -1,5 +1,6 @@
 import { LANGUAGES } from '#shared/languages'
 import type { Language } from '#shared/languages'
+import { socialLinks } from '#shared/social'
 import type { Settings } from '#shared/settings'
 import type { Translated } from '#shared/translated'
 import type { PublicImage } from '~~/server/operations/media/view'
@@ -68,7 +69,8 @@ export function usePageHead(read: () => PageHead) {
 /** Who runs the shop, with what its settings say about it. What is empty is left out. */
 export function organizationData({ name, description, contact }: Pick<Settings, 'name' | 'description' | 'contact'>, pick: (text: Translated) => string, url: string) {
   const found = { description: pick(description), telephone: contact.phone, email: contact.email, address: pick(contact.address) }
-  return { '@type': 'Organization', 'name': pick(name), url, ...Object.fromEntries(Object.entries(found).filter(([, value]) => value)) }
+  const sameAs = socialLinks(contact.social).map(({ href }) => href)
+  return { '@type': 'Organization', 'name': pick(name), url, ...Object.fromEntries(Object.entries(found).filter(([, value]) => value)), ...sameAs.length && { sameAs } }
 }
 
 /** schema.org breadcrumbs. Search engines want whole addresses. */

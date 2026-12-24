@@ -2,6 +2,7 @@
 import { listChanges, looksLast, VALUE_LIMIT, visiblePart } from '#shared/changes'
 import { localizeDigits } from '#shared/digits'
 import type { Translated } from '#shared/translated'
+import { visibleText } from '#shared/visible-text'
 
 /** What one or more operations changed, or would change, as a list of old and new values. */
 const props = defineProps<{
@@ -27,7 +28,7 @@ function textOf(value: unknown, path: string): string {
   if (typeof value === 'string') {
     if (path.endsWith('At') && ISO.test(value)) return date(value, { time: true })
     const key = path.split('.').at(-1)!
-    return key === 'type' ? section(value) : known(key, value) ?? value
+    return key === 'type' ? section(value) : known(key, value) ?? visibleText(value)
   }
   return linesOf(value, path).join('\n') || '—'
 }
@@ -112,7 +113,7 @@ const isBlock = (value: unknown) => typeof value === 'object' && value !== null
           class="change"
         >
           <dt>
-            <bdi>{{ row.path ? pathLabel(row.path) : targetName(group.target) }}</bdi>
+            <bdi>{{ row.path ? visibleText(pathLabel(row.path)) : targetName(group.target) }}</bdi>
           </dt>
           <dd
             v-for="{ side, value, text } in row.values"

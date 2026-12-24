@@ -30,6 +30,8 @@ same transaction and compares what it recorded with `ctx.audit()`. So both retur
 same locks as `run()`, and neither puts times, random values or new ids in them. Fields that may change while a
 request waits, such as stock, are listed in `volatile`; `facts()` adds a summary, titles and notes for the person who decides.
 `tests/server/approval-contract.test.ts` needs a case for every such operation. They cannot have a `prepare()`.
+A `direct` write can instead declare `needsApproval`, which looks at what `run` recorded, in the same transaction. Its
+request shows a trial of `run` that is undone, so there is no second description to keep equal.
 
 **After the commit.** `ctx.afterCommit()` runs work once the change is saved, and not at all if it was
 rolled back: calls to other services, deleting files, anything slow. Its failure is logged and never turns
@@ -60,7 +62,7 @@ intention and sent with every attempt; over HTTP it is the `Idempotency-Key` hea
 - `server/cleanup.ts` deletes rows after a day. Reads and nested runs ignore the id.
 
 **Personal data.** Audit rows outlive orders and customers, so they hold no phone numbers, names or
-addresses. Fields marked with `personalField()`, and values given to `ctx.markPersonal()`, are recorded only
+addresses. Fields marked with `personalField()`, and values wrapped in `personal()`, are recorded only
 as `[personal]` or `[personal, changed]`.
 
 ## Data rules
@@ -127,7 +129,8 @@ backup; a fingerprint of it is, so that a wrong key is noticed.
   are read from MP4; WebM needs them as input. A poster is an image of its own.
 - A file waits on disk, not in memory. Six files are received at a time and two images unpacked; more wait in a line
   of limited length, and then `rate_limited` says when to try again.
-- The panel sends a file as the body of `POST /api/panel/media`. Agents import from a public https address: each
+- The panel sends a file as the body of `POST /api/panel/media`, and an agent to an address that works once (`docs/mcp.md`). A new
+  path for uploads needs its limits in `server/request-limits.ts`, `compose.yaml` and the nginx example. Agents also import from a public https address: each
   hop is checked, and the connection uses the very address that was checked, never a private one.
 - An item in use by a product, variant, category, video, the theme's draft or live version, or the settings cannot be
   deleted. Documents name media as a text that is exactly the reference (`"M-12"`), which is how their use is found.
@@ -164,6 +167,9 @@ open with `transfer-check`. A transfer that arrives after the order has ended ta
 
 The rule behind all this: a payment that may have been made never ends without a definite answer or a mark. Marks about money
 (`MONEY_ATTENTION` in `shared/orders.ts`) only go with a refund, a payment or a stated resolution.
+
+A way of delivery has a price of its own (`fixed`, where 0 means free), or the carrier collects it at the door (`collect`, in Iran
+پس‌کرایه). The shop does not know that price, so it is never part of a total, and every place says so instead of showing 0.
 
 Unpaid orders hold goods, so one phone number can have three open at a time, and one internet address can place 30 without
 payment within 24 hours (`selling.limits`). Orders to be paid on delivery count for the phone only: mobile carriers share addresses. Only a keyed hash of the address is stored, for a day. IPv6 counts by /64. Private addresses

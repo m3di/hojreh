@@ -2,7 +2,7 @@ import { and, eq, gt, inArray, ne, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { CONTACT_LENGTH, readContact } from '../../../shared/contact'
 import type { Contact, ContactField } from '../../../shared/contact'
-import { deliveryPrice, serves } from '../../../shared/delivery'
+import { deliveryPrice, isCollected, serves } from '../../../shared/delivery'
 import { LANGUAGE_CODES } from '../../../shared/languages'
 import { personalField, secretField } from '../../../shared/private-fields'
 import { PROVINCES } from '../../../shared/regions'
@@ -164,6 +164,7 @@ export const placeOrder = defineOperation({
       deliveryId: method.id,
       deliveryName: method.name,
       deliveryPrice: shipping,
+      deliveryCollect: isCollected(method, goods),
       total,
       paymentDriver: way.id,
       paymentFlow: way.flow,

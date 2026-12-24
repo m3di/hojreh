@@ -142,11 +142,25 @@ describe('one\'s own account', () => {
   it('changes the password only for who knows the present one, and signs out the other sessions', async () => {
     const [here, there] = [await signedIn(editor), await signedIn(editor)]
     await expect(run(changePassword, { current: 'wrong', next: NEXT }, here)).rejects.toMatchObject({ details: { reason: 'wrong_password' } })
-    expect(await run(changePassword, { current: PASSWORD, next: NEXT }, here)).toEqual({ sessionsEnded: 1 })
+    expect(await run(changePassword, { current: PASSWORD, next: NEXT }, here)).toEqual({ sessionsEnded: 1, connectionsEnded: 0 })
     expect(await verifyPassword(NEXT, (await rowOf(editor)).passwordHash)).toBe(true)
     const left = await db.select().from(sessions).where(eq(sessions.staffId, editor.staffId))
     expect(left.map(({ tokenHash }) => tokenHash)).toEqual([here.session])
     expect(there.session).not.toBe(here.session)
+  })
+
+  it('ends the agents of who changes the password, unless asked not to', async () => {
+    const here = await signedIn(editor)
+    const connect = async (id: string, staffId: string) => db.insert(mcpConnections)
+      .values({ id, staffId, kind: 'token', name: 'Agent', scopes: ['theme.read'], expiresAt: new Date(Date.now() + 86_400_000) })
+    const active = async () => (await db.select().from(mcpConnections)).filter(row => !row.revokedAt).map(row => row.id).sort()
+    await connect('C-MINE1', editor.staffId)
+    await connect('C-MINE2', editor.staffId)
+    await connect('C-OTHER', owner.staffId)
+    expect(await run(changePassword, { current: PASSWORD, next: NEXT, endAgents: false }, here)).toMatchObject({ connectionsEnded: 0 })
+    expect(await active()).toEqual(['C-MINE1', 'C-MINE2', 'C-OTHER'])
+    expect(await run(changePassword, { current: NEXT, next: PASSWORD }, here)).toMatchObject({ connectionsEnded: 2 })
+    expect(await active()).toEqual(['C-OTHER'])
   })
 
   it('does not undo a new password that an owner gave at the same moment', async () => {

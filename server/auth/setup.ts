@@ -4,6 +4,7 @@ import { installation } from '../db/schema'
 import { OperationError } from '../operations/errors'
 import type { RunOperation } from '../operations/runner'
 import { createFirstOwner } from '../operations/staff'
+import { limitKey } from '../security/address'
 import { createRateLimiter } from '../security/rate-limit'
 
 const digest = (value: string) => createHash('sha256').update(value).digest()
@@ -25,7 +26,7 @@ export function createSetup(db: Database, run: RunOperation, configuredToken: st
     /** Null when the token came from the environment, which must not be printed. */
     generatedToken: configuredToken ? null : token,
     async complete(input: { token: string, account: unknown, address: string }) {
-      const wait = attempts.hit(input.address)
+      const wait = attempts.hit(limitKey(input.address))
       if (wait) throw new OperationError('rate_limited', 'Too many attempts', { retryAfterSeconds: wait })
       if (!await isSetupOpen(db)) throw new OperationError('setup_closed', 'This shop already has an owner')
       if (!timingSafeEqual(digest(input.token), digest(token))) {

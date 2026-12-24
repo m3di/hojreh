@@ -28,6 +28,8 @@ export const itemsOf = (ctx: ReviewContext, orderId: number) =>
 
 /** Adds to the order's history. `data` is seen by customers and agents: never put personal data in it. */
 export async function record(ctx: OperationContext, orderId: number, type: string, data: Record<string, unknown> = {}, note?: string) {
+  // The person who approved is recorded, but the note is not theirs.
+  if (ctx.askedBy !== undefined) data = { ...data, askedBy: ctx.askedBy }
   await ctx.db.insert(orderEvents).values({ orderId, type, data, note: note || null, at: ctx.now, actorLabel: actorLabel(ctx.actor) })
 }
 

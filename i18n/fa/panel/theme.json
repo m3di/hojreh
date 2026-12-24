@@ -270,6 +270,7 @@
   "panel.field.products": "کالاها",
   "panel.field.count": "تعداد",
   "panel.field.showAll": "پیوند «همه» هم باشد",
+  "panel.field.showAllLink": "مقصد این پیوند، اگر جای دیگری است",
   "panel.field.product": "کالا",
   "panel.field.option": "گزینه‌ای که عوض می‌شود",
   "panel.hint.option": "رنگ یا مدلی که مشتری همان‌جا عوض می‌کند. اول کالا را انتخاب کنید.",

@@ -38,7 +38,7 @@ const optionsText = (options: Serialized<OperationOutput<'orders.get'>>['items']
       </div>
       <div>
         <dt>{{ pick(order.delivery.name) }}</dt>
-        <dd>{{ order.delivery.price ? rials(order.delivery.price) : t('panel.orders.free') }}</dd>
+        <dd>{{ order.delivery.collect ? t('panel.orders.collect') : order.delivery.price ? rials(order.delivery.price) : t('panel.orders.free') }}</dd>
       </div>
       <div class="total">
         <dt>{{ t('panel.orders.total') }}</dt>

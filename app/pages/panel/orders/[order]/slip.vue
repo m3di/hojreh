@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { countryName } from '#shared/regions'
+import { shortAddress, socialLinks } from '#shared/social'
 
 /** The paper that goes into the parcel. What stands here is what is printed. */
 definePageMeta({ layout: 'panel', middleware: 'staff' })
@@ -86,6 +87,9 @@ const print = () => window.print()
       <p v-if="data.order.paymentState === 'on-delivery'">
         <strong>{{ t('panel.orders.slip.collect', { amount: rials(data.order.total) }) }}</strong>
       </p>
+      <p v-if="data.order.delivery.collect">
+        {{ t('panel.orders.slip.carrier', { name: pick(data.order.delivery.name) }) }}
+      </p>
       <p v-if="data.customer.note">
         {{ t('panel.orders.customer.note') }} <bdi>{{ data.customer.note }}</bdi>
       </p>
@@ -95,6 +99,12 @@ const print = () => window.print()
           v-if="contact.phone"
           dir="ltr"
         >{{ contact.phone }}</bdi>
+        <bdi v-if="pick(contact.hours)">{{ pick(contact.hours) }}</bdi>
+        <bdi
+          v-for="item in socialLinks(contact.social)"
+          :key="item.id"
+          dir="ltr"
+        >{{ shortAddress(item.href) }}</bdi>
       </footer>
     </article>
   </div>

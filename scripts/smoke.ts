@@ -286,10 +286,11 @@ try {
   const draftOpened = await fetch(draftLink, { redirect: 'manual' })
   assert.deepEqual([draftOpened.status, draftOpened.headers.get('location')], [302, new URL(draftLink).pathname])
   assert.equal((await page(new URL(draftLink).pathname, { cookie: draftOpened.headers.get('set-cookie')!.split(';')[0]! })).status, 200)
-  assert.equal((await operation('settings.update', { patch: { description: { en: 'Made by hand' }, contact: { phone: '+98 21 1234', address: { en: 'Old Bazaar' } } } })).status, 200)
+  assert.equal((await operation('settings.update', { patch: { description: { en: 'Made by hand' }, contact: { phone: '+98 21 1234', address: { en: 'Old Bazaar' }, hours: { en: '10 to 20' }, social: { instagram: '@sample.shop' } } } })).status, 200)
   const footer = (await page('/en')).html
   assert.match(footer, /href="tel:\+98211234"/)
-  assert.match(footer, /"@type":"Organization"[^}]*"description":"Made by hand","telephone":"\+98 21 1234","address":"Old Bazaar"/)
+  assert.match(footer, /"@type":"Organization"[^}]*"description":"Made by hand","telephone":"\+98 21 1234","address":"Old Bazaar","sameAs":\["https:\/\/instagram.com\/sample.shop"\]/)
+  assert.match(footer, /<footer[\s\S]*10 to 20[\s\S]*href="https:\/\/instagram.com\/sample.shop"[^>]*>Instagram/)
   step('the shop\'s own pages and the links to them appear when they are published')
 
   const seal = { name: { en: 'Trust seal' }, link: 'https://seal.example/?id=1&amp;Code=x', imageAddress: 'https://seal.example/logo?id=1' }
@@ -380,6 +381,18 @@ try {
     return JSON.parse((result.content as { text: string }[])[0]!.text)
   }
   step('an agent signs in through OAuth, after a person agrees in the panel')
+
+  const { uploads } = await useTool('media_request_upload', { files: [{ filename: 'dot.png', alt: { en: 'A dot' } }, { filename: 'later.png' }] })
+  const [first, later] = uploads.map((item: { url: string }) => item.url) as [string, string]
+  const sendFile = async (url: string, body: BodyInit) => {
+    const response = await fetch(url, { method: 'PUT', body })
+    return { status: response.status, ...await response.json() }
+  }
+  assert.equal((await sendFile(first, 'no picture')).error.details.reason, 'unsupported_type')
+  assert.match((await sendFile(first, png)).result.ref, /^M-\d+$/)
+  assert.equal((await sendFile(first, png)).error.details.reason, 'upload_used')
+  const uploadKeys = [first, later].map(url => new URL(url).searchParams.get('key')!)
+  step('an agent sends a photo from its own computer, once for each address')
 
   assert.deepEqual((await useTool('theme_set_header', { menuButton: 'before-brand', height: 'compact' })).header,
     { height: 'compact', menuButton: 'before-brand', menuLabel: false, categories: 'menu', phoneMenuButton: true, modeButton: false, sticky: true })
@@ -516,8 +529,9 @@ try {
   assert.equal((await operation('connections.revoke', { reference: connections[0].reference })).status, 200)
   await assert.rejects(useTool('theme_get_draft'))
   assert.equal((await fetch(previewUrl)).status, 410)
-  for (const secret of [provider.saved!.access_token, provider.saved!.refresh_token!, agreed.body.redirectTo]) assert(!log.includes(secret))
-  step('ending the connection stops the agent and its preview at once')
+  assert.equal((await sendFile(later, png)).error.details.reason, 'upload_unknown')
+  for (const secret of [...uploadKeys, provider.saved!.access_token, provider.saved!.refresh_token!, agreed.body.redirectTo]) assert(!log.includes(secret))
+  step('ending the connection stops the agent, its preview and its upload addresses at once')
 
   assert.equal((await post('/api/auth/logout', {})).status, 200)
   assert.equal((await operation('settings.get', {})).status, 401)

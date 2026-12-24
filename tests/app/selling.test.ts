@@ -8,12 +8,19 @@ const selling = (delivery: unknown[] = []) => toSellingForm(sellingSchema.parse(
 describe('the form for delivery', () => {
   it('gives back what it was made from, with countries that it does not show', () => {
     const delivery = [
-      { id: 'post', name: { fa: 'پست' }, description: {}, price: 500_000, freeOver: null, regions: [{ country: 'IR', provinces: [] }], active: true },
-      { id: 'courier', name: { fa: 'پیک' }, description: {}, price: 0, freeOver: 10, regions: [{ country: 'IR', provinces: ['tehran'] }, { country: 'AF', provinces: [] }], active: false },
-      { id: 'abroad', name: { en: 'Abroad' }, description: {}, price: 1, freeOver: null, regions: [{ country: 'DE', provinces: [] }], active: true },
+      { id: 'post', name: { fa: 'پست' }, description: {}, priceType: 'fixed', price: 500_000, freeOver: null, regions: [{ country: 'IR', provinces: [] }], active: true },
+      { id: 'courier', name: { fa: 'پیک' }, description: {}, priceType: 'fixed', price: 0, freeOver: 10, regions: [{ country: 'IR', provinces: ['tehran'] }, { country: 'AF', provinces: [] }], active: false },
+      { id: 'freight', name: { fa: 'باربری' }, description: {}, priceType: 'collect', price: null, freeOver: null, regions: [{ country: 'IR', provinces: [] }], active: true },
+      { id: 'abroad', name: { en: 'Abroad' }, description: {}, priceType: 'fixed', price: 1, freeOver: null, regions: [{ country: 'DE', provinces: [] }], active: true },
     ]
     expect(toDelivery(selling(delivery).delivery)).toEqual(delivery)
-    expect(selling(delivery).delivery.map(({ area }) => area)).toEqual(['all', 'some', 'none'])
+    expect(selling(delivery).delivery.map(({ area }) => area)).toEqual(['all', 'some', 'all', 'none'])
+  })
+
+  it('needs no price when the carrier collects it, and forgets one that was typed before', () => {
+    const method = newDelivery('freight', [], { name: { en: 'Freight' }, priceType: 'collect', price: Number.NaN })
+    expect(checkSelling({ ...selling(), delivery: [method] })).toEqual({})
+    expect(toDelivery([method])[0]).toMatchObject({ priceType: 'collect', price: null })
   })
 
   it('never turns "no province chosen yet" into the whole country', () => {

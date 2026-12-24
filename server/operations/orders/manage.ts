@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNotNull, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { ATTENTION, MONEY_ATTENTION, RESOLUTIONS } from '../../../shared/orders'
+import { isPlainAddress, PLAIN_ADDRESS } from '../../../shared/links'
 import { personalField } from '../../../shared/private-fields'
 import { toReference } from '../../../shared/references'
 import { orders, payments, refunds } from '../../db/schema'
@@ -67,7 +68,7 @@ export const shipOrder = defineOperation({
     order: orderField,
     carrier: z.string().trim().min(1).max(80).optional().describe('Such as Post'),
     trackingCode: z.string().trim().min(1).max(80).optional(),
-    trackingUrl: z.url({ protocol: /^https$/ }).max(500).optional().describe('An https address where the customer can follow the parcel'),
+    trackingUrl: z.url({ protocol: /^https$/ }).max(500).refine(isPlainAddress, PLAIN_ADDRESS).optional().describe('An https address where the customer can follow the parcel'),
     note: noteField,
   }),
   async run(ctx, { order: number, carrier, trackingCode, trackingUrl, note }) {

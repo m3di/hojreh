@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { normalizeDigits } from './digits'
 import { LANGUAGE_CODES } from './languages'
+import { SOCIAL_IDS, socialAddress } from './social'
+import type { SocialId } from './social'
 import { translatedText } from './translated'
 import type { DocumentDefinition } from './documents'
 
@@ -19,6 +21,13 @@ const because = (reason: string, message: string) => ({ message, params: { reaso
 
 const isEmail = (value: string) => z.email().safeParse(value).success
 
+const socialLink = (id: SocialId) => z.string().max(300).transform((text, ctx) => {
+  const address = socialAddress(id, text)
+  if (address) return address
+  ctx.addIssue({ code: 'custom', ...because('bad_social', `This is not the address of a page at ${id}`) })
+  return z.NEVER
+})
+
 /** Shop settings. Everything here is public: secrets belong in driver settings. */
 export const settingsSchema = z.strictObject({
   schemaVersion: z.literal(1).default(1),
@@ -31,6 +40,9 @@ export const settingsSchema = z.strictObject({
     phone: z.string().trim().max(30).transform(normalizeDigits).default('').describe('As customers should see it. Empty for none'),
     email: z.string().trim().max(200).refine(value => !value || isEmail(value), because('bad_email', 'This is not an email address')).default(''),
     address: translatedText(300).default({}),
+    hours: translatedText(300).default({}).describe('Opening hours, such as {"en": "Saturday to Thursday, 10 to 20"}. One line for each part of the week'),
+    social: z.strictObject(Object.fromEntries(SOCIAL_IDS.map(id => [id, socialLink(id).optional()])) as Record<SocialId, z.ZodOptional<ReturnType<typeof socialLink>>>)
+      .default({}).describe('The shop\'s own pages there: the address, or @name for most. null removes one'),
   }).prefault({}).describe('How customers can reach the shop. Public'),
   languages: z.strictObject({
     default: z.enum(LANGUAGE_CODES).default('fa'),

@@ -8,18 +8,35 @@ To connect one, see [Connecting an agent](connecting.md).
 | Level | Behaviour | Examples |
 |---|---|---|
 | **Direct** | Applied at once and logged with the old values. Theme changes go to a draft first | Edit a product, stock, category order, suspend ordering |
-| **Approval** | Saved as a request that shows what would change; a person approves in the panel | Publish a theme, bulk price changes, deletion, refunds, messages to many customers |
+| **Approval** | Saved as a request that shows what would change; a person approves in the panel | Publish a theme, bulk price changes, deletion, refunds, giving goods away |
 | **Never** | Not available through MCP | Payment keys and other secrets, staff accounts and roles, the audit log, SQL, code, approving a draft |
 
 Approval happens only in the panel, by a signed-in person whose role allows the change. An agent cannot
 approve its own request.
 
+### Giving goods away
+
+Some tools are direct until their effect is large. For an agent these need approval; people in the panel do them directly:
+
+- **A price that falls by more than half** on a product that is or was on the shop, with `catalog_update_variants`,
+  `catalog_set_variants`, or by publishing it again with `catalog_update_product`. It is compared with the price before the
+  agents' changes of the last 30 days, or the last one that a person saved or approved, so many small steps count as one. A new
+  variant is compared with the cheapest one there was.
+- **A discount code worth more than half**: a percentage above 50, or an amount without a minimum of at least twice as much.
+  Adding or turning on such a code, or loosening its conditions, needs approval. Making it stricter does not.
+
+A new product, and one that was never published, can have any price, so that setting up a shop stays smooth. An agent can
+therefore add a cheap product, or halve a price once every 30 days. Both are in the activity log.
+
 ## Requests for approval
 
 - The tool returns a reference such as `A-7KQ2MDXR`. The agent can read the request's status, and nothing else.
-- Asking runs only the operation's `review`, which says what would change, and undoes anything it did itself. The
-  operation runs when a person approves. The input is stored encrypted, and the values shown leave out secrets and
-  customers' data.
+- Asking runs only the operation's `review`, which says what would change, and undoes anything it did itself. A tool that
+  needs approval only sometimes is tried out and undone. The operation runs when a person approves. The input is
+  stored encrypted, and the changes shown leave out secrets and customers' data.
+- What an agent writes in one field never hides another. Its own text, such as a note, is shown apart and in full, marked as
+  written by the agent, to those who may see customers. Characters that are invisible or turn the direction of text are
+  shown as their code. The order's timeline says who wrote the note and who approved.
 - The page shows everything. Where a list or a text is cut short it says so, with a button for the rest.
 - Approving checks again the input, the permission of who decides, and that whoever asked still has access. It then
   runs the operation once. If the target has changed since, nothing happens and the request becomes *stale*. If the
@@ -44,7 +61,7 @@ approve its own request.
 ## Safety
 
 - Each connection belongs to a staff member and has scopes no wider than that person's role, checked on every call.
-- Access can be ended in the panel, at once. Each connection may make 120 calls a minute.
+- Access can be ended in the panel, at once. Changing one's password ends one's agents too, unless one unticks that. Each connection may make 120 calls a minute.
 - Every change is logged with who, which agent, and before/after values. Reads are not logged.
 - Customer personal data needs its own scope, `customers.read`, off by default. `orders_get` works without it and leaves the
   customer out; `orders_get_customer` needs it, and returns what customers wrote under `writtenByCustomer`.
@@ -61,8 +78,28 @@ approve its own request.
 - Lists are short and paged; details are fetched by reference.
 - Errors say what was wrong and what would be accepted.
 - `system_get_version` tells the version, whether a newer one exists, and how the person with the server upgrades.
-- Theme, section and driver schemas are readable, so an agent can discover the options.
+- Theme, section and driver schemas are readable, so an agent can discover the options. A tool that takes a `patch` has the
+  schema of its document in its input, or says which tool has it.
+- What says nothing is left out of schemas and answers (`server/mcp/compact.ts`). Photos come with the address of their largest file
+  only; `media_get` lists them all.
+- A refused call over the limit says how many seconds to wait, in its text and as `retryAfterSeconds`.
+- Setting up ways to pay is no tool on purpose: a person decides where the money goes. The tools and the setup prompt give the
+  address of that panel page.
 - A guided setup prompt, `setup_shop`, takes a new install to a presentable shop.
+
+## Files from the agent's computer
+
+`media_request_upload` gives an address for each of up to 20 files. One plain request then stores the file, without a
+token: `curl -T photo.jpg "<address>"`. The answer has the reference, such as `M-12`, or says what is wrong.
+
+- An address works for an hour, stores one file, and ends with its connection. After a mistake, such as a wrong type, it can be
+  used again. Once used, it answers with the reference that the file got, for whoever lost the answer.
+- The file name decides between photo and video, and so the size limit. Everything else is as in the panel: the content is
+  checked, photos are made smaller, hidden data is removed, and the same limits count for a person and their agents together.
+- Details can be added to the address: `&alt.en=…`, `&poster=M-12`, and `&width=…&height=…` for WebM. A video needs a picture
+  of its own, which the agent makes and uploads first. A video without one still works, and the answer says what is missing.
+- Only a hash of the key is stored. Hojreh takes the key out of the address before anything can log it; a proxy in front may
+  log it, unless told otherwise (`docs/deployment.md`).
 
 ## Theme previews
 

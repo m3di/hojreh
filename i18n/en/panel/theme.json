@@ -270,6 +270,7 @@
   "panel.field.products": "Products",
   "panel.field.count": "How many",
   "panel.field.showAll": "Also show a link to all of them",
+  "panel.field.showAllLink": "Where that link leads, if somewhere else",
   "panel.field.product": "Product",
   "panel.field.option": "Option to switch",
   "panel.hint.option": "The color or model that customers switch on the spot. Choose the product first.",

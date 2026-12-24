@@ -2,6 +2,7 @@
 import { LANGUAGE_CODES, LANGUAGES } from '#shared/languages'
 import type { Language } from '#shared/languages'
 import type { Settings } from '#shared/settings'
+import { SOCIAL, SOCIAL_IDS } from '#shared/social'
 import type { Problem } from '~/utils/failure'
 
 definePageMeta({ layout: 'panel', middleware: 'staff' })
@@ -19,7 +20,7 @@ const filled = (text: object) => Object.fromEntries(Object.entries(text).filter(
 const { form, dirty, busy, problem, problems, clash, submit, discard } = useEditor<Settings>({
   start: { doc: data.value?.doc ?? shop.value.settings, revision: data.value?.revision ?? 0 },
   load: () => operation('settings.get', {}),
-  clean: doc => ({ ...doc, name: filled(doc.name), description: filled(doc.description), contact: { ...doc.contact, address: filled(doc.contact.address) } }),
+  clean: doc => ({ ...doc, name: filled(doc.name), description: filled(doc.description), contact: { ...doc.contact, address: filled(doc.contact.address), hours: filled(doc.contact.hours), social: filled(doc.contact.social) } }),
   check: ({ name }): Record<string, Problem> => Object.keys(filled(name)).length ? {} : { name: { key: 'errors.reason.name_needed' } },
   async save(patch, expectedRevision) {
     const saved = await operation('settings.update', { patch, expectedRevision })
@@ -69,7 +70,7 @@ const zoneText = (zone: string) => {
         <h2 class="grow">
           {{ t('panel.settings.about') }}
         </h2>
-        <PanelContentLanguage :texts="[form.name, form.description, form.contact.address]" />
+        <PanelContentLanguage :texts="[form.name, form.description, form.contact.address, form.contact.hours]" />
       </div>
       <PanelTranslatedInput
         v-model="form.name"
@@ -133,6 +134,40 @@ const zoneText = (zone: string) => {
         :problems="problems"
         path="contact.address"
       />
+      <PanelTranslatedInput
+        v-model="form.contact.hours"
+        optional
+        multiline
+        :label="t('panel.field.hours')"
+        :hint="t('panel.settings.hours.hint')"
+        :max-length="300"
+        :problems="problems"
+        path="contact.hours"
+      />
+      <h3>{{ t('panel.field.social') }}</h3>
+      <p class="muted">
+        {{ t('panel.settings.social.hint') }}
+      </p>
+      <div class="columns">
+        <PanelField
+          v-for="id in SOCIAL_IDS"
+          :key="id"
+          v-slot="{ field }"
+          optional
+          :label="t(`panel.field.${id}`)"
+          :problem="problems[`contact.social.${id}`]"
+        >
+          <input
+            v-bind="field"
+            v-model="form.contact.social[id]"
+            dir="ltr"
+            autocapitalize="off"
+            spellcheck="false"
+            :placeholder="`https://${SOCIAL[id].hosts[0]}/…`"
+            maxlength="300"
+          >
+        </PanelField>
+      </div>
     </section>
 
     <section class="card">
