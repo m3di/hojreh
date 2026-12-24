@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { categoryPath, homePath, productsPath, searchPath } from '#shared/paths'
+import { categoryPath, findOrderPath, homePath, productsPath, searchPath } from '#shared/paths'
 
 const shop = useShop()
 const { t, pick, language } = useLanguage()
@@ -46,6 +46,7 @@ const columns = computed(() => shop.value.variants.footer === 'columns')
         <NuxtLink :to="homePath(language)">{{ t('shop.home') }}</NuxtLink>
         <NuxtLink :to="productsPath(language)">{{ t('shop.products.all') }}</NuxtLink>
         <NuxtLink :to="searchPath(language)">{{ t('shop.search') }}</NuxtLink>
+        <NuxtLink :to="findOrderPath(language)">{{ t('shop.order.track') }}</NuxtLink>
       </nav>
       <nav
         v-if="links.length"

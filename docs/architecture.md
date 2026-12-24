@@ -56,7 +56,7 @@ as `[personal]` or `[personal, changed]`.
   not change history.
 - **Stock** changes through recorded movements (`moveStock`), with a reason, and is never overwritten: a count of
   the shelf is refused if stock changed since. Checkout reserves stock with an expiry, in a transaction.
-  Everything visitors see about stock uses `sellableStock`, which is where reservations will be subtracted.
+  Everything visitors see about stock uses `sellableStock`, which leaves out what is held for unfinished orders.
 - **Categories** nest three levels. Changes to the tree take a lock on its table, so a move cannot break the limit
   or make a loop. A hidden category also hides what is below it; its products stay reachable.
 - **Options** such as `color` and values such as `red` have the same key in every product, so lists filter by them.
@@ -85,16 +85,47 @@ as `[personal]` or `[personal, changed]`.
 
 ## Order and payment flow
 
-1. Checkout validates the basket again on the server, creates the order and reserves stock.
-2. The payment driver starts a payment and returns where to send the customer.
-3. On return, the server verifies the payment with the provider. The browser's word is never enough.
-4. The result is applied once, however many times the callback arrives.
-5. Unfinished payments are checked by a job before their reservation is released. A payment confirmed
-   after that point is flagged for staff.
+1. The basket is a row in the database, found by a random cookie of which only a hash is stored. Prices, stock, limits
+   and discounts are worked out again for every answer. The visitor has to see a change before they can order.
+2. `checkout.place` creates the order with copies of everything and holds the goods, in one transaction. The page makes a
+   random key for each order, and the same key gives the same order again.
+3. An online payment has three steps, in `server/payments.ts`: its row is stored, the provider is asked with no
+   transaction open, and the reference is stored. Only then does the customer get the address to pay at.
+4. On return, the shop asks the provider about the stored reference and amount. Nothing in the address is read except the
+   random token that names the payment.
+5. `payments.settle` applies the answer once, with the order locked. An answer that is not clear, such as a timeout,
+   changes nothing: a job asks again. Before each question, `payments.claim` decides whether the money may be taken: only
+   for an order that still wants it, and for one payment of it at a time. Otherwise the shop only looks.
+6. When the time for paying is over, the provider is asked once more before the goods are released. While the customer is
+   still at the bank or the provider is silent, they stay held for up to an hour longer.
+   An order that ends or is cancelled with an open payment is marked `payment-unclear`. The provider is asked for 60 days
+   more, and staff can ask at any time with `orders.check-payment`. The mark goes with a definite answer, or when a person
+   states the outcome.
+7. A payment that arrives after that is still recorded. The order goes on if the goods are there. Otherwise, or when staff
+   had cancelled it, it is marked for staff (`attention`), and stock never goes below zero.
 
-Payment state and fulfilment state are separate: an order can be paid and partly shipped.
+A customer who enters the reference of a transfer has the goods held for three more working days (`selling.hold.checkDays`,
+`selling.workingDays`, in the shop's time zone). If staff have not looked by then, the goods are released and the order stays
+open with `transfer-check`. A transfer that arrives after the order has ended takes the same way as a late payment.
+
+The rule behind all this: a payment that may have been made never ends without a definite answer or a mark. Marks about money
+(`MONEY_ATTENTION` in `shared/orders.ts`) only go with a refund, a payment or a stated resolution.
+
+Unpaid orders hold goods, so one phone number can have three open at a time, and one internet address can place ten without
+payment within 24 hours (`selling.limits`). Only a keyed hash of the address is stored, for a day. IPv6 counts by /64. Private addresses
+are not counted: behind a proxy, set `HOJREH_TRUST_PROXY=true`, or this limit does nothing.
+
+Payment state and fulfilment state are separate: an order can be paid and cancelled, or sent and not yet paid. Refunds are
+sent by a person and only recorded here. A customer follows an order through a link whose key is made from the order number
+and the shop's secret key, so changing that key ends all such links. The page shows neither the whole phone number nor the street.
+The server takes the key out of the address before anything can log it, but a proxy in front may log whole addresses.
+
+Locks are taken in the order basket, order, payment, discount, products, variants by id. Stock and what is held are read in a
+query after the one that locks: a query that waited for a lock still sees reservations as they were before.
 
 ## Background jobs
 
-Messages, feeds, payment checks and scheduled promotions run as Postgres-backed jobs
-with retries. A job is queued in the same transaction as the change that caused it.
+Payment checks, the daily comparison with the provider's list, the end of unpaid orders and the cleanup of baskets run as Postgres-backed jobs (`server/jobs/`), and
+messages and feeds will. They are tried again after a failure, without giving up. A job is queued in the same transaction as the change that caused it.
+A worker has a job for two minutes: if it stops, another one takes over, so a job can run twice and must not mind. Its
+data holds references only.

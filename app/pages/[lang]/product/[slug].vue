@@ -21,7 +21,11 @@ const chosen = ref(product.value && (product.value.variants.find(variant => vari
 const variant = computed(() => product.value?.variants.find(item => item.ref === chosen.value))
 /** Only after a choice: the gallery starts with the product's own first photo. */
 const picked = ref(false)
-watch(chosen, () => { picked.value = true })
+const quantity = ref(1)
+watch(chosen, () => {
+  picked.value = true
+  quantity.value = 1
+})
 const stacked = computed(() => shop.value.variants.productPage === 'stacked')
 const crumbs = computed(() => product.value
   ? [
@@ -133,7 +137,22 @@ usePageHead(() => {
             >
               {{ variant ? t(`shop.stock.${variant.availability}`) : t('shop.stock.none') }}
             </p>
-            <!-- Quantity and "add to basket" of cycle 3 stand here. On phones they become a bar at the bottom. -->
+            <!-- On phones a bar at the bottom, always in reach. -->
+            <div
+              v-if="variant && variant.availability !== 'out'"
+              class="buy-bar"
+            >
+              <QuantityStepper
+                v-model="quantity"
+                :label="t('shop.basket.quantity')"
+              />
+              <AddToBasket
+                :variant="variant.ref"
+                :title="product.title"
+                :quantity="quantity"
+                @added="quantity = 1"
+              />
+            </div>
           </div>
           <div class="details">
             <section v-if="paragraphs.length">
@@ -192,6 +211,12 @@ h2 { font-size: 1.2rem; }
 .stock[data-stock='in-stock'] { color: var(--color-success-text); }
 .stock[data-stock='low'] { color: var(--color-sale-text); }
 .stock[data-stock='out'] { color: var(--color-text-muted); }
+.buy-bar { display: flex; align-items: flex-start; gap: 0.75rem; margin-block-start: 1rem; }
+.buy-bar :deep(.add) { flex: 1; max-inline-size: 22rem; }
+.buy-bar :deep(.stepper button) { block-size: 46px; }
+@media (max-width: 47.99rem) {
+  .buy-bar { position: fixed; inset-inline: 0; inset-block-end: var(--below, 0); z-index: 9; margin: 0; padding: 0.6rem 1rem calc(0.6rem + env(safe-area-inset-bottom)); border-block-start: 1px solid var(--color-border); background: var(--color-surface-raised); color: var(--ink); }
+}
 .details { display: grid; align-content: start; gap: calc(var(--space) * 1.5); }
 .details p { max-inline-size: 65ch; white-space: pre-line; overflow-wrap: anywhere; }
 dl { margin: 0; }

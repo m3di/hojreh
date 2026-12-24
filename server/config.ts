@@ -12,6 +12,10 @@ export interface Config {
   uploadsDir: string
   /** Read the visitor's address from X-Forwarded-For. Only right behind a proxy that sets it. */
   trustProxy: boolean
+  /** Allows ways to pay that move no real money: the test driver and a provider's sandbox. Always on in development. */
+  testPayments: boolean
+  /** Tests only: a fake Zarinpal on this machine. */
+  zarinpalUrl?: string
 }
 
 type Env = Record<string, string | undefined>
@@ -43,6 +47,14 @@ export function loadConfig(env: Env, options: { dev: boolean }): Config {
   const setupToken = env.HOJREH_SETUP_TOKEN || null
   if (setupToken && setupToken.length < 20) problems.push('HOJREH_SETUP_TOKEN must have at least 20 characters')
 
+  const zarinpalUrl = env.HOJREH_TEST_ZARINPAL_URL || undefined
+  if (zarinpalUrl && !/^http:\/\/127\.0\.0\.1:\d+$/.test(zarinpalUrl)) {
+    problems.push('HOJREH_TEST_ZARINPAL_URL is for tests and must be http://127.0.0.1:port')
+  }
+
+  const testPayments = options.dev || env.HOJREH_TEST_PAYMENTS === 'true'
+  if (zarinpalUrl && !testPayments) problems.push('HOJREH_TEST_ZARINPAL_URL makes payments that are not real, so it needs HOJREH_TEST_PAYMENTS=true')
+
   if (problems.length) throw new Error(`Configuration problems:\n- ${problems.join('\n- ')}`)
   return {
     databaseUrl,
@@ -51,6 +63,8 @@ export function loadConfig(env: Env, options: { dev: boolean }): Config {
     setupToken,
     uploadsDir: join(dataDir, 'uploads'),
     trustProxy: env.HOJREH_TRUST_PROXY === 'true',
+    testPayments,
+    zarinpalUrl,
   }
 }
 
@@ -62,6 +76,8 @@ export function configWarnings(config: Config): string[] {
       + 'have the same address, and one stranger\'s failed sign-ins can lock out all staff. Set it to true when '
       + 'your proxy adds X-Forwarded-For.')
   }
+  if (config.testPayments) warnings.push('Test payments are allowed: with the test driver or a sandbox, orders count as paid without money.')
+  if (config.zarinpalUrl) warnings.push('HOJREH_TEST_ZARINPAL_URL is set: Zarinpal payments go to a program on this machine and are not real.')
   return warnings
 }
 

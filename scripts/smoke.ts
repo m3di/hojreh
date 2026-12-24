@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -11,11 +11,13 @@ import { join, resolve } from 'node:path'
 import { Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client'
 import pg from 'pg'
 import { TestOAuthProvider } from '../tests/support/oauth-client.ts'
+import { MERCHANT, startZarinpal } from '../tests/support/zarinpal.ts'
 import { startPostgres } from './postgres.ts'
 
 /**
  * Starts the built server on a new database and uses it over HTTP: setup, sign-in, a theme change and
- * its publication, an agent that signs in and does the same with an approval, then a restart. Run `npm run build` first.
+ * its publication, an agent that signs in and does the same with an approval, a purchase that is paid at a local stand-in
+ * for Zarinpal, then a restart. Run `npm run build` first.
  */
 const entry = resolve(import.meta.dirname, '../.output/server/index.mjs')
 assert(existsSync(entry), 'Run `npm run build` first')
@@ -27,6 +29,7 @@ await once(probe, 'listening')
 const { port } = probe.address() as AddressInfo
 probe.close()
 
+const bank = await startZarinpal()
 const origin = `http://127.0.0.1:${port}`
 const env = {
   PATH: process.env.PATH,
@@ -36,6 +39,8 @@ const env = {
   HOJREH_URL: origin,
   HOJREH_SECRET_KEY: randomBytes(32).toString('base64'),
   HOJREH_DATA_DIR: folder,
+  HOJREH_TEST_ZARINPAL_URL: bank.url,
+  HOJREH_TEST_PAYMENTS: 'true',
 }
 let server: ChildProcess | undefined
 let log = ''
@@ -92,10 +97,11 @@ async function sql(query: string) {
 const step = (name: string) => console.info(`✓ ${name}`)
 
 try {
-  const broken = launch({ HOJREH_SECRET_KEY: 'bad' })
+  const broken = launch({ HOJREH_SECRET_KEY: 'bad', HOJREH_TEST_PAYMENTS: 'false' })
   const [code] = await once(broken, 'exit')
   assert.equal(code, 1)
   assert.match(log, /HOJREH_SECRET_KEY must be/)
+  assert.match(log, /needs HOJREH_TEST_PAYMENTS=true/)
   step('a bad configuration stops the start')
 
   await start()
@@ -342,8 +348,67 @@ try {
   assert.match(mainText((await page('/panel/activity', { cookie })).html), /approvals\.approve/)
   step('the header goes live after a person approves')
 
+  const visitor = { cookie: '' }
+  const visit = async (path: string, body?: unknown) => {
+    const response = await fetch(origin + path, {
+      method: body ? 'POST' : 'GET',
+      redirect: 'manual',
+      headers: { cookie: visitor.cookie, origin, accept: 'text/html', ...body ? { 'content-type': 'application/json' } : {} },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    const kept = response.headers.getSetCookie().map(item => item.split(';')[0]!)
+    if (kept.some(item => item.startsWith('hojreh-basket='))) visitor.cookie = kept.join('; ')
+    const text = await response.text()
+    return { response, text, json: () => JSON.parse(text) }
+  }
+  assert.equal((await operation('drivers.configure', { kind: 'payment', id: 'zarinpal', enabled: true, patch: { merchantId: MERCHANT } })).status, 200)
+  assert.equal((await operation('selling.update', { patch: { delivery: [{ id: 'post', name: { en: 'Post' }, price: 500_000 }] } })).status, 200)
+  const mug = (await (await fetch(`${origin}/api/storefront/products?language=en&q=mug`)).json()).list.products[0]
+  const product = (await (await fetch(`${origin}/api/storefront/products/${mug.slug}?language=en`)).json()).product
+  const added = await visit('/api/storefront/basket/add', { language: 'en', variant: product.variants[0].ref, quantity: 2 })
+  assert.match(added.response.headers.getSetCookie().find(item => item.startsWith('hojreh-basket='))!, /HttpOnly; SameSite=Lax/)
+  const view = added.json()
+  const basketPage = await visit('/en/basket')
+  assert.match(mainText(basketPage.text), /Ceramic mug/)
+  assert.deepEqual(['cache-control', 'x-robots-tag'].map(name => basketPage.response.headers.get(name)), ['private, no-store', 'noindex, nofollow'])
+  assert.match(mainText((await visit('/en/checkout')).text), /Pay online \(Zarinpal\)/)
+  const contact = { name: 'Sample Buyer', phone: '۰۹۱۲۳۴۵۶۷۸۹', country: 'IR', province: 'tehran', city: 'Tehran', address: 'Sample street 5', postalCode: '1234567891' }
+  const purchase = { language: 'en', key: randomUUID(), contact, delivery: 'post', payment: 'zarinpal', expectedTotal: view.goods.amount + 500_000, fingerprint: view.fingerprint }
+  const [placed, again] = (await Promise.all([visit('/api/storefront/checkout', purchase), visit('/api/storefront/checkout', purchase)])).map(answer => answer.json())
+  assert(placed.number && placed.number === again.number, 'a double tap makes one order')
+  const payAt = placed.payAt ?? again.payAt
+  assert(payAt.startsWith(`${bank.url}/pg/StartPay/`))
+  const address = `/en/order/${placed.number}?key=${placed.key}`
+  const { callback } = bank.session(payAt)
+  const forged = await visit(`${callback.slice(origin.length)}?Authority=${payAt.split('/').at(-1)}&Status=OK`)
+  assert.deepEqual([forged.response.status, forged.response.headers.get('location')], [303, address])
+  assert.match(mainText((await visit(address)).text), /Waiting for payment.*Only for testing/)
+  assert.deepEqual((await visit('/api/storefront/checkout/find', { key: purchase.key })).json(), { order: { number: placed.number, key: placed.key } })
+  const paidBack = await fetch(`${payAt}?choice=pay`, { redirect: 'manual' })
+  assert.equal((await visit(paidBack.headers.get('location')!.slice(origin.length))).response.status, 303)
+  const orderPage = await visit(address)
+  assert.match(mainText(orderPage.text), /Your order is with us.*Paid/)
+  assert.doesNotMatch(orderPage.text, /Sample street|1234567891|9123456789/)
+  assert.equal((await visit(`/en/order/${placed.number}?key=wrong`)).response.status, 404)
+  assert.deepEqual((await visit('/api/storefront/orders/find', { number: placed.number, phone: '0912 345 6789' })).json(), { number: placed.number, key: placed.key })
+  const byForm = await fetch(`${origin}/api/storefront/orders/find`, {
+    method: 'POST', redirect: 'manual', headers: { origin }, body: new URLSearchParams({ language: 'en', number: placed.number, phone: '09123456789' }),
+  })
+  assert.deepEqual([byForm.status, byForm.headers.get('location')], [303, address])
+  assert.match(orderPage.text, new RegExp(`href="/fa/order/${placed.number}\\?key=${placed.key}"`))
+  await sql('alter table order_events rename to away')
+  assert.equal((await visit(address)).response.status, 500)
+  await sql('alter table away rename to order_events')
+  assert.match(log, new RegExp(`order/${placed.number}`), 'the failure is in the log')
+  const seen = (await operation('orders.get', { order: placed.number })).body.result
+  assert.deepEqual([seen.paymentState, seen.stock, seen.payments.length], ['paid', 'taken', 1])
+  assert.equal((await operation('orders.ship', { order: placed.number, trackingCode: 'P-123' })).status, 200)
+  for (const secret of [placed.key, MERCHANT, '9123456789', callback.split('/').at(-1)!]) assert(!log.includes(secret), 'the log holds nothing of the purchase')
+  step('a visitor orders, pays at the bank and follows the order; a forged return changes nothing')
+
   await stop()
   await start()
+  assert.match(mainText((await visit(address)).text), /on its way.*P-123/)
   assert((await useTool('theme_get_draft')).revision > 0, 'the agent goes on after a restart')
   assert.doesNotMatch(log, /applied|one-time token/)
   assert.match((await page('/en')).html, /--color-primary:#ffd400/)
@@ -368,6 +433,7 @@ catch (error) {
 }
 finally {
   await stop()
+  await bank.stop()
   await database.stop()
   rmSync(folder, { recursive: true, force: true })
 }

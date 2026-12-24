@@ -17,6 +17,7 @@ export function createRegistry(operations: readonly AnyOperation[]): Registry {
     if (operation.risk === 'approval' && 'prepare' in operation && operation.prepare) {
       throw new Error(`${operation.name} needs approval, so it cannot have prepare(): that would run inside the approval's transaction`)
     }
+    if (operation.quiet && operation.permission !== 'public') throw new Error(`${operation.name} is for staff, so it cannot be quiet`)
     byName.set(operation.name, operation)
   }
   return {

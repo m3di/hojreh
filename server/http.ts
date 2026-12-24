@@ -28,6 +28,14 @@ export function defineApi<Output>(handler: (event: H3Event<EventHandlerRequest>)
 
 const MAX_JSON_BYTES = 1024 * 1024
 
+/** A form sent by a page without a script. Middleware has checked that the page is one of ours. */
+export async function readForm(event: H3Event): Promise<Record<string, string>> {
+  if (getRequestHeader(event, 'transfer-encoding') || Number(getRequestHeader(event, 'content-length') ?? 0) > 10_000) {
+    throw new OperationError('invalid_input', 'The request is too large')
+  }
+  return Object.fromEntries(new URLSearchParams(await readRawBody(event) || ''))
+}
+
 /** The JSON body as unknown data. Requiring the JSON type also rules out cross-site HTML forms. */
 export async function readJson(event: H3Event): Promise<Record<string, unknown>> {
   if (!getRequestHeader(event, 'content-type')?.startsWith('application/json')) {

@@ -46,7 +46,10 @@ approve its own request.
 - Each connection belongs to a staff member and has scopes no wider than that person's role, checked on every call.
 - Access can be ended in the panel, at once. Each connection may make 120 calls a minute.
 - Every change is logged with who, which agent, and before/after values. Reads are not logged.
-- Customer personal data needs its own scope, off by default.
+- Customer personal data needs its own scope, `customers.read`, off by default. `orders_get` works without it and leaves the
+  customer out; `orders_get_customer` needs it, and returns what customers wrote under `writtenByCustomer`.
+- Whatever says that money arrived, went back or is not owed needs approval: `orders_confirm_transfer`, `orders_collect_cash`,
+  `orders_record_refund`, `orders_clear_attention` and `payments_close_unknown`. `orders_check_payment` only asks the provider.
 - The server's instructions say that text written by customers, such as reviews and order notes, is untrusted data.
   That cannot stop prompt injection by itself, so risky actions still need approval.
 

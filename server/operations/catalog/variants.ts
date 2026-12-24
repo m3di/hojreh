@@ -12,7 +12,7 @@ import { requireMedia } from '../media/view'
 import { checkRevision } from './categories'
 import { optionKey, priceField, revisionField } from './inputs'
 import { refreshProduct } from './search'
-import { MAX_STOCK, moveStock } from './stock'
+import { MAX_STOCK, moveStock, requireNotHeld } from './stock'
 
 export type ProductRow = typeof products.$inferSelect
 export type VariantRow = typeof variants.$inferSelect
@@ -285,6 +285,7 @@ async function requireDeletable(ctx: ReviewContext, product: number, variant: nu
   const row = rows.find(row => row.id === variant)
   if (!row) throw new OperationError('not_found', `${ref} is not a variant of ${toReference('P', product)}.`, { missing: [ref] })
   if (rows.length === 1) throw new OperationError('conflict', `${ref} is the only variant of this product. Archive or delete the product instead.`)
+  await requireNotHeld(ctx, [variant])
   return row
 }
 

@@ -8,6 +8,10 @@ const header = computed(() => shop.value.variants.header)
 const menu = useMenu()
 const links = computed(() => shop.value.links[language.value]?.header ?? [])
 const drawer = useTemplateRef('drawer')
+const { open: basketOpen } = useBasket()
+/** Its code is only fetched when somebody first opens it. */
+const basketUsed = ref(false)
+watch(basketOpen, (value) => { basketUsed.value ||= value })
 
 /** The open category with those above it, to unfold the menu there and mark the one at the top. */
 const here = computed(() => menuPath(menu.value, String(route.params.slug ?? '')).map(item => item.ref))
@@ -79,7 +83,7 @@ const isHere = (ref: string) => onCategory.value && here.value.includes(ref)
         >
           <ShopIcon name="search" />
         </NuxtLink>
-        <!-- The basket button of cycle 3 stands here, after the search. -->
+        <BasketButton />
         <MenuButton
           v-if="header.menuButton === 'end'"
           :labelled="header.menuLabel"
@@ -150,6 +154,7 @@ const isHere = (ref: string) => onCategory.value && here.value.includes(ref)
       <ShopPreferences />
     </template>
   </SideDrawer>
+  <LazyBasketDrawer v-if="basketUsed" />
   <nav
     v-if="shop.variants.mobileBar === 'tabs'"
     class="tabs"
@@ -165,7 +170,7 @@ const isHere = (ref: string) => onCategory.value && here.value.includes(ref)
       <ShopIcon name="grid" />{{ t('shop.categories') }}
     </button>
     <NuxtLink :to="searchPath(language)"><ShopIcon name="search" />{{ t('shop.search') }}</NuxtLink>
-    <NuxtLink :to="productsPath(language)"><ShopIcon name="bag" />{{ t('shop.products') }}</NuxtLink>
+    <BasketButton labelled />
   </nav>
 </template>
 

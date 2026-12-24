@@ -9,8 +9,10 @@ const shop = useShop()
 const route = useRoute()
 const { t, language } = useLanguage()
 const others = computed(() => shop.value.settings.languages.enabled.filter(code => code !== language.value))
+/** The server takes the key of an order out of the address, but these links need it. */
+const orderKey = useRequestEvent()?.context.orderKey
 const pathIn = (code: string) => ({
-  path: route.path.replace(/^\/([^/]+)/, (all, first) => isLanguage(first) ? `/${code}` : all), query: route.query,
+  path: route.path.replace(/^\/([^/]+)/, (all, first) => isLanguage(first) ? `/${code}` : all), query: orderKey ? { ...route.query, key: orderKey } : route.query,
 })
 </script>
 

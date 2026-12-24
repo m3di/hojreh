@@ -74,7 +74,7 @@ const variants = z.strictObject({
     .describe('grid: cards in columns. list: one product per row, with its short text'),
   pageHead: z.enum(['plain', 'band']).default('plain')
     .describe('Title of category pages on the page itself, or on a full-width band in the soft accent color'),
-  basket: z.enum(['drawer', 'page']).default('drawer').describe('Has no effect yet: this release has no basket'),
+  basket: z.enum(['drawer', 'page']).default('drawer').describe('drawer: adding something opens the basket at the side of the page. page: it only says so, and the basket has a page of its own'),
 })
 
 type Instances<List extends readonly { instance: unknown }[]> = { -readonly [Index in keyof List]: List[Index]['instance'] }

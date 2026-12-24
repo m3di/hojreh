@@ -112,7 +112,8 @@ a, button, label, summary, select { -webkit-tap-highlight-color: transparent; to
 
 /* The bar at the bottom of a phone must not cover the end of the page. */
 @media (max-width: 47.99rem) {
-  .shop[data-tabs='true'] { padding-block-end: calc(56px + env(safe-area-inset-bottom)); }
+  .shop[data-tabs='true'] { --below: calc(56px + env(safe-area-inset-bottom)); padding-block-end: var(--below); }
+  .shop:has(.buy-bar) { padding-block-end: calc(var(--below, 0px) + 5rem); }
 }
 
 /* One line that is swiped sideways. */

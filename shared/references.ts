@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { normalizeDigits } from './digits'
 
 /** Short stable names such as `P-142`, which people and agents use to say which thing they mean. */
-export const REFERENCE_KINDS = { P: 'product', V: 'variant', C: 'category', M: 'media item', T: 'page' } as const
+export const REFERENCE_KINDS = { P: 'product', V: 'variant', C: 'category', M: 'media item', T: 'page', D: 'discount code' } as const
 
 export type ReferencePrefix = keyof typeof REFERENCE_KINDS
 

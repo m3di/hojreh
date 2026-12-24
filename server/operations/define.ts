@@ -71,6 +71,11 @@ export interface Operation<
   /** Hint for agents. Set to false on a write that loses nothing, such as adding a row or editing a draft. */
   destructive?: boolean
   /**
+   * For a write that may end without `ctx.audit()`: a visitor's basket is not a change of the shop, and a repeated
+   * payment callback changes nothing. Never for something that staff or agents do.
+   */
+  quiet?: boolean
+  /**
    * Required when `risk` is `approval`: what the operation would change, without changing anything. It runs when
    * an agent asks, inside a savepoint that is rolled back, and again right before `run` when a person approves.
    * - Take the same locks as `run`, first, so nothing can change between the two.

@@ -83,6 +83,23 @@ onMounted(() => { if (photo.value) returnPhoto(props.product.ref, photo.value) }
         :to="product.price.to"
         :before="product.compareAtPrice"
       />
+      <div
+        v-if="product.availability !== 'out'"
+        class="action"
+      >
+        <AddToBasket
+          v-if="product.variant"
+          :variant="product.variant"
+          :title="product.title"
+          small
+        />
+        <!-- The card's own link leads there already, so this one is only for the eye. -->
+        <span
+          v-else
+          class="button button-quiet choose"
+          aria-hidden="true"
+        >{{ t('shop.basket.choose') }}</span>
+      </div>
     </div>
   </article>
 </template>
@@ -104,6 +121,10 @@ h3 a:focus-visible { outline: none; }
 h3 a:focus-visible::after { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .short { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--color-text-muted); font-size: 0.875rem; line-height: 1.7; }
 .cost { margin-block-start: auto; padding-block-start: 0.25rem; }
+.action { margin-block-start: 0.4rem; }
+/* Above the link that covers the card. */
+.action .add { position: relative; z-index: 2; }
+.choose { inline-size: 100%; font-size: 0.875rem; font-weight: 600; }
 
 .badge {
   position: absolute;

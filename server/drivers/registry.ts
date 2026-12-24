@@ -4,14 +4,17 @@ import { isSecretField } from '../../shared/private-fields'
 import type { Database, Transaction } from '../db/client'
 import { driverSettings, secrets } from '../db/schema'
 import type { SecretBox } from '../security/secret-box'
+import { cashOnDelivery } from './payment/cash-on-delivery'
+import { manualTransfer } from './payment/manual-transfer'
 import { testPayment } from './payment/test'
+import { zarinpal } from './payment/zarinpal'
 import { localStorage } from './storage/local'
 import type { DriverDefinition, DriverKind, DriverKinds, DriverRuntime } from './types'
 
 /** Every driver in this build. To add one, write its folder and list it here. */
 // Definitions differ in their settings type, which only matters inside each one.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const drivers: DriverDefinition<any, any>[] = [localStorage, testPayment]
+export const drivers: DriverDefinition<any, any>[] = [localStorage, zarinpal, manualTransfer, cashOnDelivery, testPayment]
 
 export function findDriver(kind: string, id: string): DriverDefinition | undefined {
   return drivers.find(driver => driver.kind === kind && driver.id === id)
@@ -24,6 +27,10 @@ export function secretFieldNames(driver: DriverDefinition): string[] {
 export function secretName(driver: Pick<DriverDefinition, 'kind' | 'id'>, field: string): string {
   return `driver/${driver.kind}/${driver.id}/${field}`
 }
+
+/** Whether orders paid this way are no real ones. */
+export const isTestDriver = (driver: DriverDefinition, settings: Record<string, unknown>, runtime: DriverRuntime): boolean =>
+  driver.testOnly || driver.isTest?.(settings, runtime) || false
 
 /** What the panel's form and MCP show: no values, only the shape. */
 export function describeDriver(driver: DriverDefinition) {
@@ -40,19 +47,21 @@ export function describeDriver(driver: DriverDefinition) {
 
 /**
  * A configured driver, ready to use, with its secrets decrypted. Null when it is unknown, disabled or
- * not fully configured. The local storage driver needs no configuration.
+ * not fully configured. The local storage driver needs no configuration. Drivers for trying things out are
+ * refused unless `runtime.testDrivers` is set, also when they were enabled earlier. `evenDisabled` is for finishing
+ * what was started before somebody turned the driver off.
  */
 export async function loadDriver<Kind extends DriverKind>(
   db: Database | Transaction,
   kind: Kind,
   id: string,
-  options: { secretBox: SecretBox, runtime: DriverRuntime },
+  options: { secretBox: SecretBox, runtime: DriverRuntime, evenDisabled?: boolean },
 ): Promise<DriverKinds[Kind]['driver'] | null> {
   const driver = findDriver(kind, id)
-  if (!driver) return null
+  if (!driver || (driver.testOnly && !options.runtime.testDrivers)) return null
   const [row] = await db.select().from(driverSettings)
     .where(and(eq(driverSettings.kind, kind), eq(driverSettings.driver, id)))
-  if (!row?.enabled && driver !== (localStorage as unknown)) return null
+  if (!row?.enabled && !(row && options.evenDisabled) && driver !== (localStorage as unknown)) return null
 
   const values: Record<string, unknown> = { ...row?.settings }
   const names = new Map(secretFieldNames(driver).map(field => [secretName(driver, field), field]))
@@ -62,5 +71,6 @@ export async function loadDriver<Kind extends DriverKind>(
   }
   const parsed = driver.settings.safeParse(values)
   if (!parsed.success) return null
+  if (!options.runtime.testDrivers && isTestDriver(driver, parsed.data, options.runtime)) return null
   return driver.create(parsed.data, options.runtime) as DriverKinds[Kind]['driver']
 }

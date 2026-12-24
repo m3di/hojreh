@@ -64,6 +64,7 @@ const PATTERNS: [pattern: RegExp, replacement: Replacement][] = [
   // Host names in any script, then names with a port.
   [/(?<![\p{L}\p{N}_-])[\p{L}\p{N}](?:[\p{L}\p{N}\p{M}_-]*\.)+\p{L}[\p{L}\p{N}\p{M}-]+(?::\d+)?/gu, (match, operations) => isOwnName(match, operations) ? match : '[address]'],
   [/\b[a-z][\w-]*:\d{2,5}\b/gi, '[address]'],
+  [/(?<![\w-])O-?[2-9A-HJKMNP-Z]{8}(?![\w-])/gi, '[order]'],
   // Phone, card and account numbers: eight digits or more, however they are grouped.
   [/(?:[+(]\s?)*\d(?:[\s().\u200B-\u200F\u2010-\u2015/-]{0,3}\d){7,}/g, '[number]'],
 ]

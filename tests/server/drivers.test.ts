@@ -18,7 +18,7 @@ import { storageContract } from '../contracts/storage'
 import { OWNER, testDatabase } from '../support/database'
 
 const secretBox = createSecretBox(Buffer.alloc(32, 7))
-vi.mock('../../server/runtime', () => ({ getSecretBox: () => secretBox }))
+vi.mock('../../server/runtime', () => ({ getSecretBox: () => secretBox, getDriverRuntime: () => runtime }))
 
 const uploadsDir = mkdtempSync(join(tmpdir(), 'hojreh-uploads-'))
 afterAll(() => rmSync(uploadsDir, { recursive: true, force: true }))

@@ -9,6 +9,7 @@ import { contentOperations } from './content'
 import { ordersOperations } from './orders'
 import { paymentsOperations } from './payments'
 import { activateRegistry, createRegistry } from './registry'
+import { sellingOperations } from './selling'
 import { settingsOperations } from './settings'
 import { staffOperations } from './staff'
 import { storefrontOperations } from './storefront'
@@ -26,6 +27,7 @@ const all = [
   ...catalogOperations,
   ...mediaOperations,
   ...mcpOperations,
+  ...sellingOperations,
   ...ordersOperations,
   ...paymentsOperations,
 ] as const

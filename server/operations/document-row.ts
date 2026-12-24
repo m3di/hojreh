@@ -3,13 +3,13 @@ import type { z } from 'zod'
 import { readDocument } from '../../shared/documents'
 import type { DocumentDefinition } from '../../shared/documents'
 import { mergePatch } from '../../shared/merge-patch'
-import type { settings, themeDraft } from '../db/schema'
+import type { selling, settings, themeDraft } from '../db/schema'
 import type { OperationContext, ReviewContext } from './define'
 import { OperationError } from './errors'
 import { publicIssues } from './runner'
 
 /** Tables that hold one JSON document in one row: `id = 1`, `doc`, `revision`, `updated_at`. */
-type DocumentTable = typeof settings | typeof themeDraft
+type DocumentTable = typeof settings | typeof themeDraft | typeof selling
 
 /** The stored document, or the defaults at revision 0 before the first save. */
 export async function readDocumentRow<Schema extends z.ZodType>(

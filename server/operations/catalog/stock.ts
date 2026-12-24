@@ -1,28 +1,29 @@
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { referenceField, toReference } from '../../../shared/references'
-import { stockMovements, variants } from '../../db/schema'
+import { stockMovements, stockReservations, variants } from '../../db/schema'
 import { actorLabel } from '../actor'
-import type { OperationContext } from '../define'
+import type { OperationContext, ReviewContext } from '../define'
 import { defineOperation } from '../define'
 import { OperationError } from '../errors'
 
 export const MAX_STOCK = 1_000_000
 
-/** Reasons a person can give. The server adds `initial` for a new variant; orders will add their own. */
+/** Reasons a person can give. The server adds the others. */
 export const STOCK_REASONS = ['received', 'returned', 'sold-elsewhere', 'damaged', 'lost', 'correction'] as const
 
-type Reason = typeof STOCK_REASONS[number] | 'initial'
+type Reason = typeof STOCK_REASONS[number] | 'initial' | 'sold' | 'order-cancelled'
 
 /** At this many or fewer, visitors see that only a few are left. */
 export const LOW_STOCK = 3
 
 /**
- * How many of a variant can be sold now. Everything that asks "is it available" goes through this. When
- * checkout holds stock for unfinished orders, subtract the reservations that have not expired here, and
- * check them in `moveStock` as well.
+ * How many of a variant can be sold now: what is in stock without what is held for unfinished orders. Everything that
+ * asks "is it available" goes through this. A reservation counts until it is deleted, also when its time is over:
+ * the order's payment is checked first. For queries on `variants` under its own name.
  */
-export const sellableStock = sql<number>`${variants.stock}`
+export const sellableStock = sql<number>`(variants.stock - coalesce((
+  select sum(held.quantity) from stock_reservations held where held.variant_id = variants.id), 0))::int`
 
 export type Availability = 'in-stock' | 'low' | 'out'
 
@@ -39,7 +40,8 @@ export interface StockChange {
 
 /**
  * The only way stock changes: locks the variants, checks every result and records a movement for each. Changes
- * made at the same time wait for each other, so none is lost and stock is never negative.
+ * made at the same time wait for each other, so none is lost and stock is never negative, nor below what is held for
+ * orders. To move goods that an order holds, delete its reservation first, in the same transaction.
  */
 export async function moveStock(ctx: OperationContext, changes: StockChange[], reason: Reason, note?: string) {
   const ids = changes.map(change => change.variantId)
@@ -48,6 +50,10 @@ export async function moveStock(ctx: OperationContext, changes: StockChange[], r
     .where(inArray(variants.id, ids)).orderBy(variants.id).for('no key update')
   const missing = ids.filter(id => !rows.some(row => row.id === id)).map(id => toReference('V', id))
   if (missing.length) throw new OperationError('not_found', `There is no variant ${missing.join(', ')}. catalog.get-product lists a product's variants.`, { missing })
+
+  // Asked only now: a reservation made while this waited for the lock is not in the first answer.
+  const held = new Map((await ctx.db.select({ id: stockReservations.variantId, quantity: sql<number>`sum(${stockReservations.quantity})::int` })
+    .from(stockReservations).where(inArray(stockReservations.variantId, ids)).groupBy(stockReservations.variantId)).map(row => [row.id, row.quantity]))
 
   // The same variant may come twice, such as in two lines of a basket: each change starts from the one before it.
   const current = new Map(rows.map(row => [row.id, row.stock]))
@@ -58,6 +64,12 @@ export async function moveStock(ctx: OperationContext, changes: StockChange[], r
     const after = before + difference
     if (after < 0) {
       throw new OperationError('conflict', `${ref} has ${before} in stock, so ${-difference} cannot be taken out.`, { reason: 'not_enough_stock', variant: ref, stock: before })
+    }
+    const reserved = held.get(variantId) ?? 0
+    if (difference < 0 && after < reserved) {
+      throw new OperationError('conflict', `${ref} has ${before} in stock, of which ${reserved} are held for unfinished orders. Cancel such an order first, or wait until it is paid or ends.`, {
+        reason: 'held_for_orders', variant: ref, stock: before, held: reserved,
+      })
     }
     if (after > MAX_STOCK) throw new OperationError('invalid_input', `The stock of ${ref} would be above ${MAX_STOCK}.`)
     current.set(variantId, after)
@@ -73,6 +85,14 @@ export async function moveStock(ctx: OperationContext, changes: StockChange[], r
     })))
   }
   return results.map(({ ref, before, after }) => ({ variant: ref, before, stock: after }))
+}
+
+/** Refuses to delete variants that an unfinished order holds. Locks them, so that no order can take them meanwhile. */
+export async function requireNotHeld(ctx: ReviewContext, variantIds: number[]) {
+  if (!variantIds.length) return
+  await ctx.db.select({ id: variants.id }).from(variants).where(inArray(variants.id, variantIds)).orderBy(variants.id).for('update')
+  const [row] = await ctx.db.select({ id: stockReservations.variantId }).from(stockReservations).where(inArray(stockReservations.variantId, variantIds)).limit(1)
+  if (row) throw new OperationError('conflict', `${toReference('V', row.id)} is held for an unfinished order. Try again when that order is paid, cancelled or has ended.`, { reason: 'held_for_orders', variant: toReference('V', row.id) })
 }
 
 const eachOnce = (items: { variant: number }[]) => new Set(items.map(item => item.variant)).size === items.length

@@ -13,7 +13,7 @@ import { checkRevision } from './categories'
 import { CURRENCY, revisionField, textFields, titleField } from './inputs'
 import { refreshProduct, searchQuery } from './search'
 import { oldSlugs, saveSlugs } from './slugs'
-import { LOW_STOCK } from './stock'
+import { LOW_STOCK, requireNotHeld, sellableStock } from './stock'
 import { loadTree, notFound, withDescendants } from './tree'
 import {
   cleanOptions, lockProduct, stockFacts, MAX_VARIANTS, newVariant, optionsField, productNotFound, saveVariants, variantsOf, variantView,
@@ -210,6 +210,7 @@ export const deleteProduct = defineOperation({
   risk: 'approval',
   async review(ctx, { product }) {
     const before = await productView(ctx, await lockProduct(ctx, product))
+    await requireNotHeld(ctx, (await variantsOf(ctx, product)).map(row => row.id))
     return [{ target: before.ref, before }]
   },
   volatile: ['stock'],
@@ -218,7 +219,7 @@ export const deleteProduct = defineOperation({
     const row = await lockProduct(ctx, id)
     const before = await productView(ctx, row)
     // The cascade would lock them in any order, and a stock change locks them by id.
-    await ctx.db.select({ id: variants.id }).from(variants).where(eq(variants.productId, id)).orderBy(variants.id).for('update')
+    await requireNotHeld(ctx, (await variantsOf(ctx, id)).map(row => row.id))
     await ctx.db.delete(products).where(eq(products.id, id))
     ctx.audit({ target: before.ref, before })
     return { deleted: before.ref }
@@ -254,7 +255,7 @@ export const listProducts = defineOperation({
     }
     if (stock) {
       conditions.push(inArray(products.id, ctx.db.select({ id: variants.productId }).from(variants).where(and(
-        variants.active, stock === 'out' ? eq(variants.stock, 0) : sql`${variants.stock} between 1 and ${LOW_STOCK}`,
+        variants.active, stock === 'out' ? sql`${sellableStock} <= 0` : sql`${sellableStock} between 1 and ${LOW_STOCK}`,
       ))))
     }
     if (missingLanguage) conditions.push(sql`not (${products.title} ? ${missingLanguage} and ${products.description} ? ${missingLanguage})`)

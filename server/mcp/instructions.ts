@@ -9,6 +9,8 @@ How changes work
 Working well
 - Theme: theme_apply_preset for a whole look to start from, theme_set_header for the header, theme_add_section, theme_update_section and theme_move_section for the homepage, theme_set_links for links in the header and footer, theme_update_draft for everything else. Then theme_preview for a link your user can open, and theme_publish to ask for it to go live.
 - Pages such as About, Shipping or Returns: pages_create and pages_update change a draft, and pages_publish asks for it to go live.
+- Orders: orders_count_waiting says what there is to do. orders_list with waiting "sending" or "attention", then orders_get, orders_prepare and orders_ship. For payment-unclear, orders_check_payment asks the provider. Cancelling, recording a refund, confirming a transfer or cash, and clearing attention need approval, and none of them moves money. An order with test: true was not really paid. Read orders_get_customer only when the task needs the person.
+- Selling: selling_update sets delivery, limits and a pause for the whole shop; discounts_create adds a code.
 - Things have short references such as home/hero-1. Use them with your user too.
 - Errors have a stable code and say what would be accepted. On "conflict", read again before you repeat the change.
 

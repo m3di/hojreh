@@ -16,6 +16,7 @@ services:
       HOJREH_SECRET_KEY: ${HOJREH_SECRET_KEY:?set it in .env}
       HOJREH_SETUP_TOKEN: ${HOJREH_SETUP_TOKEN:-}
       HOJREH_TRUST_PROXY: ${HOJREH_TRUST_PROXY:-false}
+      HOJREH_TEST_PAYMENTS: ${HOJREH_TEST_PAYMENTS:-false}
     volumes:
       - data:/data
     cap_drop: [ALL]

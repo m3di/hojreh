@@ -143,6 +143,8 @@ export interface ProductCard {
   /** Old price of the cheapest variant, when it is reduced. */
   compareAtPrice: Money | null
   availability: Availability
+  /** The only variant, which can go into the basket at once. Null when there is a choice to make. */
+  variant: string | null
   image: PublicImage | null
   /** Another view, for a hover or swipe. */
   secondImage: PublicImage | null
@@ -207,6 +209,7 @@ async function toCards(ctx: OperationContext, rows: (typeof products.$inferSelec
       price: priceRange(prices)!,
       compareAtPrice: cheapestOldPrice(list),
       availability: bestAvailability(list),
+      variant: list.length === 1 ? toReference('V', list[0]!.id) : null,
       image: view.image(image ?? null),
       secondImage: view.image(second ?? null),
       swatches: offeredOptions(row.options, list).flatMap(option => option.values.flatMap(value =>

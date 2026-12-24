@@ -1,1 +1,14 @@
-{}
+{
+  "panel.scope.discounts.read": "دیدن کدهای تخفیف",
+  "panel.scope.discounts.write": "افزودن و تغییر کدهای تخفیف",
+  "panel.approvals.fact.total": "مبلغ سفارش",
+  "panel.approvals.fact.refund": "مبلغ برگشتی",
+  "panel.approvals.fact.uses": "سفارش‌هایی که از آن استفاده کرده‌اند",
+  "panel.approvals.operation.orders.confirm-transfer": "تأیید رسیدن واریز",
+  "panel.approvals.operation.orders.cancel": "لغو یک سفارش",
+  "panel.approvals.operation.orders.record-refund": "ثبت برگشت پول",
+  "panel.approvals.operation.orders.collect-cash": "ثبت دریافت پول هنگام تحویل",
+  "panel.approvals.operation.orders.clear-attention": "حل‌شده دانستن مشکل یک سفارش",
+  "panel.approvals.operation.payments.close-unknown": "بستن یک پرداخت ناشناس",
+  "panel.approvals.operation.discounts.delete": "حذف یک کد تخفیف"
+}

@@ -1,1 +1,14 @@
-{}
+{
+  "panel.scope.discounts.read": "See discount codes",
+  "panel.scope.discounts.write": "Add and change discount codes",
+  "panel.approvals.fact.total": "Order total",
+  "panel.approvals.fact.refund": "Refund",
+  "panel.approvals.fact.uses": "Orders that used it",
+  "panel.approvals.operation.orders.confirm-transfer": "Confirm that a transfer has arrived",
+  "panel.approvals.operation.orders.cancel": "Cancel an order",
+  "panel.approvals.operation.orders.record-refund": "Record a refund",
+  "panel.approvals.operation.orders.collect-cash": "Record money received on delivery",
+  "panel.approvals.operation.orders.clear-attention": "Mark a problem of an order as solved",
+  "panel.approvals.operation.payments.close-unknown": "Close an unknown payment",
+  "panel.approvals.operation.discounts.delete": "Delete a discount code"
+}

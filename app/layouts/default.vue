@@ -22,6 +22,10 @@ const { t } = useLanguage()
     />
     <PreviewBanner v-if="shop.preview" />
     <ShopHeader />
+    <!-- Only text inside: with scripts on, browsers do not read elements in there, and hydration would find a difference. -->
+    <div class="wrap">
+      <noscript>{{ t('shop.basket.needsScript') }}</noscript>
+    </div>
     <main
       id="main"
       tabindex="-1"

@@ -1,9 +1,9 @@
 import { and, eq, inArray, like } from 'drizzle-orm'
 import { z } from 'zod'
 import { mergePatch } from '../../../shared/merge-patch'
-import { describeDriver, drivers, findDriver, secretFieldNames, secretName } from '../../drivers/registry'
+import { describeDriver, drivers, findDriver, isTestDriver, secretFieldNames, secretName } from '../../drivers/registry'
 import { driverSettings, secrets } from '../../db/schema'
-import { getSecretBox } from '../../runtime'
+import { getDriverRuntime, getSecretBox } from '../../runtime'
 import { defineOperation } from '../define'
 import { OperationError } from '../errors'
 import { noInput } from '../inputs'
@@ -25,6 +25,8 @@ export const listDrivers = defineOperation({
       return {
         ...describeDriver(driver),
         enabled: row?.enabled ?? false,
+        /** Orders paid this way with these settings are no real ones. */
+        test: isTestDriver(driver, row?.settings ?? {}, getDriverRuntime()),
         settings: row?.settings ?? {},
         secretsSet: secretFieldNames(driver).filter(field => storedNames.has(secretName(driver, field))),
       }
@@ -93,6 +95,10 @@ export const configureDriver = defineOperation({
 
     const settings = Object.fromEntries(Object.entries(merged).filter(([key]) => !secretFields.includes(key)))
     const next = { enabled: enabled ?? current.enabled, settings }
+    const runtime = getDriverRuntime()
+    if (next.enabled && !runtime.testDrivers && isTestDriver(driver, settings, runtime)) {
+      throw new OperationError('invalid_input', `With these settings ${kind}/${id} moves no real money. To use it on this server, whoever runs it has to set HOJREH_TEST_PAYMENTS=true.`, { reason: 'test_only' })
+    }
     await ctx.db.update(driverSettings).set({ ...next, updatedAt: ctx.now }).where(where)
     ctx.audit({
       target: `driver/${kind}/${id}`,

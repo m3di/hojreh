@@ -75,9 +75,9 @@ export function createRunner(db: Database | Transaction, nested?: Nested): RunOp
           }, parsed.data, prepared as never)
 
           if (operation.kind === 'write') {
-            if (!entries.length) throw new Error(`${operation.name} changed something without calling ctx.audit()`)
+            if (!entries.length && !operation.quiet) throw new Error(`${operation.name} changed something without calling ctx.audit()`)
             nested?.check?.(entries)
-            await writeAudit(tx, operation.name, actor, entries, found)
+            if (entries.length) await writeAudit(tx, operation.name, actor, entries, found)
           }
           finished = true
           return result

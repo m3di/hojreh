@@ -1,13 +1,14 @@
+import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { toReference } from '../../shared/references'
-import { media, products, staff } from '../../server/db/schema'
+import { media, products, staff, unknownPayments } from '../../server/db/schema'
 import { registry } from '../../server/operations'
 import { staffIdOf } from '../../server/operations/actor'
 import type { AuditEntry, OperationContext } from '../../server/operations/define'
 import { createRunner } from '../../server/operations/runner'
 import { OWNER, testDatabase } from '../support/database'
 
-vi.mock('../../server/runtime', async () => (await import('../support/uploads')).runtime)
+vi.mock('../../server/runtime', async () => (await import('../support/runtime')).runtime)
 
 let database: Awaited<ReturnType<typeof testDatabase>>
 beforeAll(async () => {
@@ -58,10 +59,50 @@ const CASES: Record<string, (run: Run) => Promise<unknown>> = {
     }
     throw new Error('No sample product has two variants')
   },
+  'orders.confirm-transfer': async run => ({ order: await sampleOrder(run, 'manual-transfer') }),
+  'orders.cancel': async (run) => {
+    const order = await sampleOrder(run, 'manual-transfer')
+    await run('orders.confirm-transfer', { order })
+    return { order, restock: true, note: 'Sample asked for it' }
+  },
+  'orders.collect-cash': async run => ({ order: await sampleOrder(run, 'cash-on-delivery') }),
+  'orders.clear-attention': async (run) => {
+    const { number, key } = await placeSample(run, 'manual-transfer')
+    await run('orders.cancel', { order: number })
+    await run('orders.send-transfer-reference', { number, key, reference: 'REF-12345' })
+    return { order: number, attention: 'transfer-check', resolution: 'agreed-with-customer', note: 'Gets another cup' }
+  },
+  'payments.close-unknown': async () => {
+    const [row] = await database.db.insert(unknownPayments).values({ driver: 'zarinpal', reference: 'A0000000001', amount: 5000 }).returning()
+    return { id: row!.id, note: 'Paid at the old shop' }
+  },
+  'orders.record-refund': async (run) => {
+    const order = await sampleOrder(run, 'manual-transfer')
+    await run('orders.confirm-transfer', { order })
+    await run('orders.cancel', { order })
+    return { order, amount: 2000, refundedBefore: 0, reference: 'R-1', note: 'Sent to the card' }
+  },
+  'discounts.delete': async run => ({ discount: (await run('discounts.create', { code: 'SAMPLE', kind: 'percent', value: 10 }) as { ref: string }).ref }),
   'media.delete': async () => {
     const [row] = await database.db.insert(media).values({ kind: 'image', width: 10, height: 10, files: [], name: 'spare' }).returning()
     return { media: toReference('M', row!.id) }
   },
+}
+
+/** An order with everything that an operation could change. */
+const sampleOrder = async (run: Run, payment: string) => (await placeSample(run, payment)).number
+
+async function placeSample(run: Run, payment: string) {
+  await run('drivers.configure', { kind: 'payment', id: 'manual-transfer', enabled: true, patch: { holder: 'Sample Shop', card: '6037990000000006' } })
+  await run('drivers.configure', { kind: 'payment', id: 'cash-on-delivery', enabled: true })
+  await run('selling.update', { patch: { delivery: [{ id: 'post', name: { en: 'Post' }, price: 0 }], limits: { openPerPhone: 0 } } })
+  const { ref } = await run('catalog.create-product', { title: { en: 'Cup' }, status: 'active', variants: [{ price: 1000, stock: 5 }] }) as { ref: string }
+  const { variants } = await run('catalog.get-product', { product: ref }) as { variants: { ref: string }[] }
+  const { started, basket } = await run('basket.add', { basket: null, language: 'en', variant: variants[0]!.ref, quantity: 2 }) as { started: string, basket: { fingerprint: string } }
+  const contact = { name: 'Sample', phone: '09120000000', country: 'IR', province: 'tehran', city: 'Tehran', address: 'Sample street 5', postalCode: '1234567891' }
+  return await run('checkout.place', {
+    basket: started, language: 'en', key: randomUUID(), contact, delivery: 'post', payment, expectedTotal: 2000, fingerprint: basket.fingerprint, source: null,
+  }) as { number: string, key: string }
 }
 
 const samplePage = (run: Run) => run('pages.create', { title: { en: 'Shipping' }, sections: [{ type: 'rich-text', settings: { body: { en: 'By post.' } } }] }) as Promise<{ ref: string }>

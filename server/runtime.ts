@@ -6,7 +6,7 @@ import type { Database } from './db/client'
 import { migrate } from './db/migrate'
 import type { Migration } from './db/migrate'
 import { loadDriver } from './drivers/registry'
-import type { DriverKind } from './drivers/types'
+import type { DriverKind, DriverRuntime } from './drivers/types'
 import { createRunner } from './operations/runner'
 import type { RunOperation } from './operations/runner'
 import { createSecretBox } from './security/secret-box'
@@ -37,9 +37,14 @@ export const getSecretBox = () => current().secretBox
 export const runOperation: RunOperation = (operation, input, actor) => current().run(operation, input, actor)
 
 /** A configured driver, or null when it is unknown, disabled or incomplete. */
-export function getDriver<Kind extends DriverKind>(kind: Kind, id: string) {
-  const { db, secretBox, config } = current()
-  return loadDriver(db, kind, id, { secretBox, runtime: { url: config.url, uploadsDir: config.uploadsDir } })
+export function getDriver<Kind extends DriverKind>(kind: Kind, id: string, options: { evenDisabled?: boolean } = {}) {
+  const { db, secretBox } = current()
+  return loadDriver(db, kind, id, { secretBox, runtime: getDriverRuntime(), ...options })
+}
+
+export function getDriverRuntime(): DriverRuntime {
+  const { url, uploadsDir, testPayments, zarinpalUrl } = getConfig()
+  return { url, uploadsDir, testDrivers: testPayments, zarinpalUrl }
 }
 
 export async function startServices(env: Record<string, string | undefined>, options: {

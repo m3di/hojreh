@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream'
 import type { z } from 'zod'
 import type { Money } from '../../shared/money'
+import type { PaymentFlow } from '../../shared/orders'
 import type { Translated } from '../../shared/translated'
 
 /** What the server gives every driver when it is created. */
@@ -8,6 +9,10 @@ export interface DriverRuntime {
   /** Public origin of the shop, for callback addresses. */
   url: string
   uploadsDir: string
+  /** Whether drivers with `testOnly` may be used. False on a real shop unless its operator says otherwise. */
+  testDrivers?: boolean
+  /** Tests only: a fake Zarinpal on this machine. */
+  zarinpalUrl?: string
 }
 
 // Payment
@@ -33,13 +38,31 @@ export type PaymentResult
     | { status: 'pending' }
     | { status: 'failed', reason: string }
 
+/** `unconfirmed`: the customer has paid, and `verify` would take the money. */
+export type PaymentLook = PaymentResult | { status: 'unconfirmed' }
+
 export interface PaymentDriver {
+  /** `online` when left out: `start` sends the customer to a provider. The others never answer `paid`: staff do. */
+  flow?: PaymentFlow
+  /** The most one payment can be, in the currency's smallest unit. The method is not offered above it. */
+  maxAmount?: number
+  /** For a transfer: what the customer has to know to send the money. Shown on the order's page. */
+  instructions?: { label: Translated, value: Translated }[]
   start(request: PaymentRequest): Promise<PaymentStart>
   /**
    * Asks the provider what happened. Called again for the same reference, it must give the same answer
    * and never charge twice. `amount` is what the order needs: a different paid amount is a failure.
+   * `failed` means that the provider said so. When it cannot be asked, or its answer makes no sense, this throws:
+   * nobody knows then whether money moved, and the payment is asked about again later.
    */
   verify(payment: { reference: string, amount: Money }): Promise<PaymentResult>
+  /**
+   * What `verify` would find, without taking money: for an order that does not need it any more. Leave it out when
+   * `verify` never takes money itself.
+   */
+  look?(payment: { reference: string, amount: Money }): Promise<PaymentLook>
+  /** Payments that were made and never confirmed, also by other sites with the same account. `complete` is false when there may be more. */
+  listUnconfirmed?(): Promise<{ complete: boolean, payments: { reference: string, amount: number | null, site: string | null }[] }>
   /** Present only with the `refund` capability. */
   refund?(payment: { transactionId: string, amount: Money }): Promise<{ refundId: string }>
 }
@@ -125,5 +148,7 @@ export interface DriverDefinition<Kind extends DriverKind = DriverKind, Shape ex
   settings: z.ZodObject<Shape>
   /** Only for trying things out: the panel must warn when it is enabled. */
   testOnly?: boolean
+  /** The same for a driver that is only real with some settings, such as without a provider's sandbox. */
+  isTest?(settings: z.output<z.ZodObject<Shape>>, runtime: DriverRuntime): boolean
   create(settings: z.output<z.ZodObject<Shape>>, runtime: DriverRuntime): DriverKinds[Kind]['driver']
 }

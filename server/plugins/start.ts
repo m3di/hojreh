@@ -1,6 +1,10 @@
 import { announceSetup } from '../auth/services'
 import type { Migration } from '../db/migrate'
 import { startCleanup } from '../cleanup'
+import { enqueue } from '../jobs/queue'
+import { startWorker } from '../jobs/worker'
+import { jobHandler } from '../payments'
+import { paymentServices } from '../storefront-visitor'
 import { removeUnfinishedFiles } from '../drivers/storage/local'
 import { requireImageSupport } from '../operations/media/sharp'
 import { getConfig, getDb, startServices, stopServices } from '../runtime'
@@ -19,12 +23,16 @@ async function bundledMigrations(): Promise<Migration[]> {
 
 export default defineNitroPlugin((nitro) => {
   let stopCleanup = () => {}
+  let stopWorker = async () => {}
   const startedAt = new Date()
   const work = (async () => {
     await requireImageSupport()
     await startServices(process.env, { dev: import.meta.dev, migrations: await bundledMigrations() })
     await announceSetup()
     stopCleanup = startCleanup(getDb())
+    await enqueue(getDb(), 'baskets.clean', 'hourly', {}, new Date())
+    await enqueue(getDb(), 'payments.reconcile', 'daily', {}, new Date(Date.now() + 5 * 60 * 1000))
+    stopWorker = startWorker(getDb(), jobHandler(paymentServices()))
     // Not worth stopping a shop for, and nothing waits for it.
     void removeUnfinishedFiles(getConfig().uploadsDir, startedAt)
       .catch((error: Error) => console.error(`[start] unfinished uploads were not removed: ${error.message}`))
@@ -37,6 +45,7 @@ export default defineNitroPlugin((nitro) => {
   })
   nitro.hooks.hook('close', async () => {
     stopCleanup()
+    await stopWorker()
     await stopServices()
   })
 })
