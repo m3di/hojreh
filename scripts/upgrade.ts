@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -67,8 +67,72 @@ type Shop = ReturnType<typeof use>
 
 interface Listed { ref: string, title: unknown, status: string, price: unknown, stock: number, variants: number, image: { files: { url: string }[] } | null }
 
+/** Orders that a visitor placed: one that waits for its transfer and holds goods, and one that is paid. */
+const placed: { number: string, key: string }[] = []
+/** Whether the version that runs now can take orders. An earlier one may not. */
+const sells = async ({ origin }: Shop) => (await fetch(`${origin}/api/storefront/basket?language=en`)).status !== 404
+
+/** Buys as a visitor would, by bank transfer: no provider is needed, and the goods are held at once. */
+async function placeOrders(shop: Shop) {
+  const { origin, operation } = shop
+  await operation('drivers.configure', { kind: 'payment', id: 'manual-transfer', enabled: true, patch: { holder: 'Sample Shop', card: '6037990000000006' } })
+  await operation('selling.update', { patch: { delivery: [{ id: 'post', name: { en: 'Post' }, price: 500_000 }] } })
+  const [mug] = (await (await fetch(`${origin}/api/storefront/products?language=en&q=mug`)).json()).list.products
+  const { product } = await (await fetch(`${origin}/api/storefront/products/${mug.slug}?language=en`)).json()
+  const contact = { name: 'Sample Buyer', phone: '09123456789', country: 'IR', province: 'tehran', city: 'Tehran', address: 'Sample street 5', postalCode: '1234567891' }
+  for (let count = 0; count < 2; count++) {
+    let basket = ''
+    const visit = async (path: string, body: unknown) => {
+      const response = await fetch(origin + path, { method: 'POST', headers: { 'content-type': 'application/json', origin, 'cookie': basket }, body: JSON.stringify(body) })
+      const text = await response.text()
+      assert.equal(response.status, 200, `${path}: ${text}`)
+      basket = response.headers.getSetCookie().map(item => item.split(';')[0]!).join('; ') || basket
+      return JSON.parse(text)
+    }
+    const view = await visit('/api/storefront/basket/add', { language: 'en', variant: product.variants[0].ref, quantity: 2 })
+    const { number, key } = await visit('/api/storefront/checkout', {
+      language: 'en', key: randomUUID(), contact, delivery: 'post', payment: 'manual-transfer', expectedTotal: view.goods.amount + 500_000, fingerprint: view.fingerprint,
+    })
+    placed.push({ number, key })
+  }
+  await operation('orders.confirm-transfer', { order: placed[1]!.number })
+  const states = await Promise.all(placed.map(({ number }) => operation('orders.get', { order: number })))
+  assert.deepEqual(states.map(({ paymentState, stock }) => [paymentState, stock]), [['pending', 'held'], ['paid', 'taken']])
+}
+
+interface Order {
+  paymentState: string
+  fulfilment: string
+  attention: string[]
+  stock: string
+  total: number
+  paid: number
+  items: { variant: string, quantity: number, total: number }[]
+  payments: { driver: string, amount: number, state: string, transactionId: string | null }[]
+}
+
+/** The orders with their payments, what is held of their goods, and the links that customers have. */
+async function rememberOrders({ operation, page }: Shop) {
+  return Promise.all(placed.map(async ({ number, key }) => {
+    const { paymentState, fulfilment, attention, stock, total, paid, items, payments } = await operation('orders.get', { order: number }) as Order
+    const { pathname, search } = new URL((await operation('orders.get-link', { order: number })).url)
+    assert.equal(new URLSearchParams(search).get('key'), key, 'the customer\'s link is still the same')
+    assert((await page(pathname + search)).includes(number), 'and opens the order')
+    const { product } = (await operation('orders.get', { order: number })).items[0]
+    const { variants } = await operation('catalog.get-product', { product }) as { variants: { ref: string, stock: number, held?: number }[] }
+    return {
+      number, paymentState, fulfilment, attention, stock, total, paid,
+      items: items.map(({ variant, quantity, total }) => ({ variant, quantity, total })),
+      payments: payments.map(({ driver, amount, state, transactionId }) => ({ driver, amount, state, transactionId })),
+      // The first version with orders does not show what is held: it has to be what the waiting order needs.
+      goods: variants.map(({ ref, stock, held = ref === items[0]!.variant ? 2 : 0 }) => ({ ref, stock, held })),
+    }
+  }))
+}
+
 /** What must never change by itself, in a form that is the same in every version. */
-async function remember({ origin, operation }: Shop) {
+async function remember(shop: Shop) {
+  const { origin, operation } = shop
   const { products } = await operation('catalog.list-products') as { products: Listed[] }
   const { categories } = await operation('catalog.list-categories')
   const { items } = await operation('media.list', { limit: 100 }) as { items: { ref: string, files: { url: string }[] }[] }
@@ -83,6 +147,8 @@ async function remember({ origin, operation }: Shop) {
     files,
     name: (await operation('settings.get')).doc.name,
     themes: ((await operation('theme.list-versions')) as { versions?: unknown[] }).versions?.length ?? null,
+    // Null where a version knows no orders yet.
+    orders: await sells(shop) ? await rememberOrders(shop) : null,
     changes: (await operation('audit.list', { limit: 100 }) as { id: string }[]).length,
   }
 }
@@ -95,6 +161,7 @@ const absent = new Set<string>()
 async function check(shop: Shop, memory: Memory) {
   const { changes, ...rest } = await remember(shop)
   const { changes: before, ...expected } = memory
+  if (rest.orders === null || expected.orders === null) rest.orders = expected.orders = null
   assert.deepEqual(rest, expected)
   assert(changes >= before)
   const home = await shop.page('/en')
@@ -146,6 +213,8 @@ try {
   await shop.operation('theme.publish')
   const scopes = ['settings.read', 'theme.read', 'theme.write', 'catalog.read', 'catalog.write', 'media.read']
   token = (await shop.operation('connections.create-token', { name: 'Upgrade', scopes })).token
+  const soldBefore = await sells(shop)
+  if (soldBefore) await placeOrders(shop)
   let memory = await remember(shop)
   assert(memory.products.length > 5 && memory.files.length > 5)
   for (const path of ['/fa/products', '/en/product/ceramic-mug', '/panel/products', `/panel/products/${memory.products[0]!.ref}`, '/panel/categories', '/panel/media', '/panel/theme', '/panel/settings', '/panel/activity']) {
@@ -154,7 +223,7 @@ try {
   const missing = new Set(absent)
   await check(shop, memory)
   absent.clear()
-  step(`the earlier version has products, photos, a theme and an agent${missing.size ? `, but not yet ${[...missing].join(', ')}` : ''}`)
+  step(`the earlier version has products, photos, a theme, an agent${soldBefore ? ' and orders' : ', but no orders'}${missing.size ? `, and not yet ${[...missing].join(', ')}` : ''}`)
 
   await first.start(versions.now)
   // Nothing to do when both have the same database.
@@ -168,7 +237,12 @@ try {
   const page = await shop.operation('pages.create', { title: { en: 'About', fa: 'درباره' }, sections: [] })
   await shop.operation('pages.publish', { page: page.ref })
   await work(shop, 'Changed after the upgrade')
+  if (!soldBefore) {
+    await placeOrders(shop)
+    step('orders can be placed after the upgrade')
+  }
   memory = await remember(shop)
+  assert.equal(memory.orders?.length, 2)
   const refusal = await first.start(versions.old).then(() => null, (error: Error) => error.message)
   if (refusal) {
     assert(options['may-refuse'] && /is too old for this database/.test(refusal), refusal)

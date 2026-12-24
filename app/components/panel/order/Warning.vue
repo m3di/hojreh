@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { QUIET_ATTENTION } from '#shared/orders'
 import type { Attention } from '#shared/orders'
 import { moneyKept, refundOf, warningOf } from '~/forms/order'
 import type { OrderState, WarningAction } from '~/forms/order'
@@ -15,6 +16,11 @@ const actions = computed(() => warningOf(props.attention, props.order).actions)
 const values = computed(() => ({
   total: rials(props.order.total), kept: rials(moneyKept(props.order)), back: rials(refundOf(props.order)), provider: props.provider,
 }))
+/** Goes on, or most likely nothing: said without alarm. */
+const isCalm = computed(() => props.attention === 'late-payment' || QUIET_ATTENTION.includes(props.attention))
+const text = computed(() => props.attention === 'payment-unclear' && props.order.payment.paidAtProvider
+  ? 'panel.orders.warning.payment-unclear.paid' as const
+  : `panel.orders.warning.${props.attention}` as const)
 /** What to look for differs by how the money would have come. */
 const flow = computed(() => props.order.payment.flow === 'transfer' ? 'transfer' : 'online')
 </script>
@@ -22,16 +28,16 @@ const flow = computed(() => props.order.payment.flow === 'transfer' ? 'transfer'
 <template>
   <section
     class="card"
-    :class="{ warning: attention !== 'late-payment' }"
+    :class="{ warning: !isCalm }"
     :aria-labelledby="id"
   >
     <h2
       :id="id"
       class="row"
     >
-      <PanelIcon name="warning" /><span class="grow">{{ t(`panel.option.attention.${attention}`) }}</span>
+      <PanelIcon :name="attention === 'payment-open' ? 'payment' : 'warning'" /><span class="grow">{{ t(`panel.option.attention.${attention}`) }}</span>
     </h2>
-    <p>{{ t(`panel.orders.warning.${attention}`, values) }}</p>
+    <p>{{ t(text, values) }}</p>
     <p v-if="attention !== 'late-payment'">
       <strong>{{ t('panel.orders.warning.check') }}</strong> {{ t(`panel.orders.warning.${attention}.${flow}`, values) }}
     </p>
@@ -43,7 +49,7 @@ const flow = computed(() => props.order.payment.flow === 'transfer' ? 'transfer'
         v-for="(action, index) in actions"
         :key="action"
         class="button"
-        :class="{ 'button-quiet': index > 0 }"
+        :class="{ 'button-quiet': index > 0 || attention === 'payment-open' }"
         type="button"
         :disabled="busy"
         @click="emit('act', action)"

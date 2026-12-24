@@ -54,6 +54,7 @@ const attention = computed(() => {
       id: `${part}-${code}`, count, to: `/panel/products?missing=${code}&part=${part}`, icon: 'edit' as const,
       text: t(`panel.home.missing.${part}`, { count, language: LANGUAGES[code].name }),
     })),
+    { id: 'open', count: value.orders?.open ?? 0, to: '/panel/orders?show=open', icon: 'payment' as const, text: t('panel.home.open', { count: value.orders?.open ?? 0 }) },
     { id: 'draft', count: value.compared.count, to: '/panel/theme', icon: 'theme' as const, text: t('panel.theme.unpublished', { count: value.compared.count }) },
     { id: 'media', count: value.media, to: '/panel/media?alt=missing', icon: 'media' as const, text: t('panel.home.alt') },
   ].filter(item => item.count > 0)
@@ -116,6 +117,7 @@ const loadSample = () => act(async () => {
       <strong class="grow">{{ t(item.text, { count: item.count }) }}</strong>
       <PanelIcon name="next" />
     </NuxtLink>
+    <PanelLostSecrets :methods="data.selling.unreadable" />
     <PanelSellingState
       v-if="stopped"
       :check="stopped"

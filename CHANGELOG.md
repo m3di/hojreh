@@ -21,8 +21,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
   orders with tracking links, payment with Zarinpal, by bank transfer or on delivery, and background jobs
 - Panel pages for orders with the next step, packing slip, refunds and notes, for discount codes, for delivery and selling
   settings, and for payment methods; warnings about money in the menu and on the overview; stock held for orders is shown
+- A changed `HOJREH_SECRET_KEY` turns payment methods with a secret off and warns the owner, instead of stopping the shop
 - `selling.check` says why a shop cannot take orders yet, and `discounts.get` reads one code
-- Payments whose outcome is not known stay marked for staff, are checked again, and are compared with the provider's list daily
+- Payments whose outcome is not known stay marked for staff, those merely left open at the bank more quietly, are checked again, and are compared with the provider's list daily
 - Releases as an image for Intel, AMD and ARM, with a `compose.yaml` that includes HTTPS, and a guide in English and Persian
 - Backups with one command, a backup before every upgrade that changes the database, and a restore, also on a new server
 - The panel and agents can see the version and whether there is a newer one

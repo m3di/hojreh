@@ -71,7 +71,7 @@ describe('Zarinpal', () => {
     const driver = deciding('pay')
     const { reference } = await driver.start(request)
     bank.trouble.verify = ['lost']
-    await expect(driver.verify({ reference, amount })).rejects.toThrow('no usable answer to verify')
+    expect(await driver.verify({ reference, amount })).toMatchObject({ status: 'unclear', reason: expect.stringContaining('no usable answer to verify') })
     expect(bank.session(reference).status).toBe('VERIFIED')
     expect(await driver.verify({ reference, amount })).toEqual({ status: 'paid', transactionId: String(bank.session(reference).ref) })
   })
@@ -79,15 +79,18 @@ describe('Zarinpal', () => {
   it('tells what Zarinpal refused from what is not known', async () => {
     const driver = deciding('pay')
     const { reference } = await driver.start(request)
-    for (const [method, code, reason] of [['verify', -51, 'not paid'], ['inquiry', -51, 'not paid']] as const) {
-      bank.trouble[method] = [code]
-      expect(await driver.verify({ reference, amount })).toEqual({ status: 'failed', reason })
-    }
+    bank.trouble.inquiry = [-51]
+    expect(await driver.verify({ reference, amount })).toEqual({ status: 'failed', reason: 'not paid' })
     // This shop started it with this amount. So these, the wrong key, too many calls, a fault at Zarinpal, or no JSON say
     // nothing about the customer, who may well have paid.
-    for (const [method, trouble] of [['verify', -50], ['verify', -53], ['inquiry', -54], ['inquiry', -55], ['inquiry', -10], ['inquiry', -12], ['verify', -52], ['verify', -9], ['inquiry', 'garbage'], ['verify', 'error']] as const) {
-      bank.trouble[method] = [trouble]
-      await expect(driver.verify({ reference, amount }), `${method} ${trouble}`).rejects.toThrow(/^Zarinpal/)
+    for (const trouble of [-54, -55, -10, -12, 'garbage', 'error'] as const) {
+      bank.trouble.inquiry = [trouble]
+      await expect(driver.verify({ reference, amount }), `${trouble}`).rejects.toThrow(/^Zarinpal/)
+    }
+    // It has said by now that the customer paid, so not even "not paid" (-51) is an end.
+    for (const trouble of [-51, -50, -53, -52, -9, 'error', 'garbage'] as const) {
+      bank.trouble.verify = [trouble]
+      expect(await driver.verify({ reference, amount }), `${trouble}`).toMatchObject({ status: 'unclear', reason: expect.stringMatching(/^Zarinpal/) })
     }
     expect((await driver.verify({ reference, amount })).status).toBe('paid')
   })

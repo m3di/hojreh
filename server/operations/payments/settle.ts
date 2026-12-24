@@ -1,5 +1,6 @@
 import { and, eq, gt, inArray, isNotNull, ne } from 'drizzle-orm'
 import { z } from 'zod'
+import type { Attention } from '../../../shared/orders'
 import { secretField } from '../../../shared/private-fields'
 import { orders, payments, unknownPayments } from '../../db/schema'
 import { enqueue } from '../../jobs/queue'
@@ -86,10 +87,32 @@ export const startedPayment = defineOperation({
 })
 
 /** Online payments of an order without a definite end. Nobody can have paid one that got no reference. */
-export const openPayments = (ctx: ReviewContext, orderId: number, except?: string) => ctx.db.$count(payments, and(
+const isOpenOnline = (orderId: number) => and(
   eq(payments.orderId, orderId), eq(payments.flow, 'online'), inArray(payments.state, ['starting', 'waiting']), isNotNull(payments.reference),
-  except ? ne(payments.id, except) : undefined,
-))
+)
+
+type OpenMark = 'payment-unclear' | 'payment-open'
+const hasOpenMark = ({ attention }: Pick<OrderRow, 'attention'>) => attention.some(item => item === 'payment-unclear' || item === 'payment-open')
+
+/** What the open payments of an order mean once nobody waits for them. Null when there are none. */
+export async function markOfOpen(ctx: ReviewContext, order: Pick<OrderRow, 'id' | 'attention'>): Promise<OpenMark | null> {
+  const open = await ctx.db.select().from(payments).where(isOpenOnline(order.id))
+  if (!open.length) return null
+  if (open.some(payment => payment.unneededAt)) return 'payment-unclear'
+  // A provider that cannot be asked for a while takes nothing back of what it said before.
+  if (order.attention.includes('payment-open') && open.every(payment => payment.checkedAt)) return 'payment-open'
+  // An answer clears `captureAt`, so where it is still set the last question had none. One that is new was not
+  // asked about yet; a job does that after five minutes.
+  const hasNoAnswer = open.some(payment => payment.captureAt || (!payment.checkedAt && ctx.now.getTime() - payment.createdAt.getTime() > PAY_TIME))
+  return hasNoAnswer ? 'payment-unclear' : 'payment-open'
+}
+
+/** The marks of an order with this one about its open payments, or with none. */
+export function withOpenMark(order: Pick<OrderRow, 'attention'>, mark: OpenMark | null): Attention[] {
+  if (mark ? order.attention.includes(mark) : !hasOpenMark(order)) return order.attention
+  const others = withoutAttention(order, 'payment-unclear', 'payment-open')
+  return mark ? [...others, mark] : others
+}
 
 /** A claim that is older says nothing: whoever made it has got an answer or given up. */
 const CLAIM_LIFE = 10 * MINUTE
@@ -117,7 +140,8 @@ export const claimPayment = defineOperation({
 
 const outcome = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('paid'), transactionId: z.string().min(1).max(200) }),
-  z.strictObject({ status: z.literal('failed'), reason: z.string().max(200) }),
+  z.strictObject({ status: z.literal('failed'), reason: z.string().max(200), returned: z.boolean().optional() }),
+  z.strictObject({ status: z.literal('unclear'), reason: z.string().max(200) }),
   z.strictObject({ status: z.literal('pending') }),
   z.strictObject({ status: z.literal('unconfirmed') }),
 ])
@@ -135,12 +159,14 @@ async function tryStock(ctx: OperationContext, order: OrderRow): Promise<boolean
   }
 }
 
-/** Marks an order whose customer may have paid. */
-async function markUnclear(ctx: OperationContext, order: OrderRow) {
-  if (order.attention.includes('payment-unclear')) return
-  const change = { attention: withAttention(order, 'payment-unclear') }
+/** Brings the mark about open payments up to date. An order without one gets it only with `add`. */
+async function updateMark(ctx: OperationContext, order: OrderRow, add: boolean) {
+  if (!add && !hasOpenMark(order)) return
+  const mark = await markOfOpen(ctx, order)
+  const change = { attention: withOpenMark(order, mark) }
+  if (change.attention === order.attention) return
   await saveOrder(ctx, order.id, change)
-  await record(ctx, order.id, 'payment-unclear')
+  if (mark) await record(ctx, order.id, mark)
   ctx.audit({ target: order.number, before: stateOf(order), after: stateOf({ ...order, ...change }) })
 }
 
@@ -156,44 +182,42 @@ export const settlePayment = defineOperation({
   async run(ctx, { payment: id, result }) {
     const { order, payment } = await lockPayment(ctx, id)
     const save = (change: Partial<typeof payments.$inferInsert>) => ctx.db.update(payments).set({ checkedAt: ctx.now, ...change }).where(eq(payments.id, id))
-    /** Open, and with a mark when nobody waits for it any more. */
-    const reopen = async (change: Partial<typeof payments.$inferInsert>) => {
-      await save({ ...change, state: 'waiting' })
-      if (payment.state === 'failed' && order.fulfilment === 'cancelled') await markUnclear(ctx, order)
-    }
     if (payment.state === 'paid') return { state: 'paid' as const }
+    /** A person has settled it, and knew then what the provider had said. */
+    const isSettled = payment.closedAt !== null && payment.state === 'failed'
     if (result.status === 'pending') {
       // Also after a refusal: somebody is at the bank after all.
-      if (payment.closedAt) await save({})
-      else await reopen({ captureAt: null })
-      return { state: 'waiting' as const }
-    }
-    if (result.status === 'unconfirmed') {
-      // Paid at the provider. While the order wants it, it is confirmed at the next look. Otherwise a person has to know, once.
-      if (wantsMoney(order) && !payment.closedAt) {
-        await reopen({})
-      }
-      else if (!payment.unneededAt) {
-        await save({ state: 'waiting', unneededAt: ctx.now, failure: 'paid at the provider, and not confirmed: the order does not need it' })
-        await markUnclear(ctx, order)
-      }
-      else {
+      if (isSettled) {
         await save({})
       }
-      return { state: 'unneeded' as const }
+      else {
+        await save({ state: 'waiting', captureAt: null })
+        await updateMark(ctx, order, order.fulfilment === 'cancelled' || (payment.unneededAt !== null && !wantsMoney(order)))
+      }
+      return { state: 'waiting' as const }
+    }
+    /** The provider said before that the customer paid. After that only "given back" ends it. */
+    const contradicts = result.status === 'failed' && !result.returned && payment.state === 'waiting' && payment.unneededAt !== null
+    if (result.status === 'unconfirmed' || result.status === 'unclear' || contradicts) {
+      if (isSettled && payment.unneededAt) {
+        await save({})
+      }
+      else {
+        const why = result.status === 'unconfirmed' ? 'the order does not need it' : result.reason
+        await save({ state: 'waiting', unneededAt: payment.unneededAt ?? ctx.now, failure: `paid at the provider, and not confirmed: ${why}` })
+        // While the order still wants the money, it is confirmed at the next look.
+        await updateMark(ctx, order, !wantsMoney(order) || order.fulfilment === 'cancelled')
+      }
+      return { state: result.status === 'unconfirmed' ? 'unneeded' as const : 'unclear' as const }
     }
     if (result.status === 'failed') {
       await save({ state: 'failed', failure: result.reason })
       if (payment.state !== 'failed') await record(ctx, order.id, 'payment-failed')
-      if (order.attention.includes('payment-unclear') && !await openPayments(ctx, order.id)) {
-        const change = { attention: withoutAttention(order, 'payment-unclear') }
-        await saveOrder(ctx, order.id, change)
-        ctx.audit({ target: order.number, before: stateOf(order), after: stateOf({ ...order, ...change }) })
-      }
+      await updateMark(ctx, order, false)
       return { state: 'failed' as const }
     }
     await save({ state: 'paid', transactionId: result.transactionId, failure: null, paidAt: ctx.now })
-    const known = { ...order, attention: await openPayments(ctx, order.id) ? order.attention : withoutAttention(order, 'payment-unclear') }
+    const known = { ...order, attention: hasOpenMark(order) ? withOpenMark(order, await markOfOpen(ctx, order)) : order.attention }
     const goods = wantsMoney(known) && await tryStock(ctx, known)
     if (wantsMoney(known) && !goods) await releaseStock(ctx, order.id)
     const change = { attention: known.attention, ...planMoney(known, await moneyOf(ctx, order.id), goods) }
@@ -205,15 +229,15 @@ export const settlePayment = defineOperation({
   },
 })
 
-/** For a payment that has had no definite answer for days. The mark goes when there is one, or when a person settles it. */
+/** For a payment that has had no definite end for days. The mark goes when there is one, or when a person settles it. */
 export const flagUnclear = defineOperation({
   ...internal,
   name: 'payments.flag-unclear',
-  description: 'Marks the order of a payment that nobody could find out about.',
+  description: 'Marks the order of a payment that has had no end for days.',
   input: z.strictObject({ payment: z.uuid() }),
   async run(ctx, { payment: id }) {
     const { order, payment } = await lockPayment(ctx, id)
-    if (payment.state === 'waiting') await markUnclear(ctx, order)
+    if (payment.state === 'waiting') await updateMark(ctx, order, true)
   },
 })
 
@@ -231,7 +255,7 @@ export const endHold = defineOperation({
     const [order] = await ctx.db.select().from(orders).where(eq(orders.id, id)).for('update')
     if (!order || order.paymentState !== 'pending' || order.fulfilment === 'cancelled' || !order.holdUntil) return { type: 'done' as const }
     if (order.holdUntil > ctx.now) return { type: 'later' as const, at: order.holdUntil }
-    const open = await openPayments(ctx, id)
+    const open = await markOfOpen(ctx, order)
     if (open && !force) return { type: 'open' as const }
     await releaseStock(ctx, id)
     const sent = order.transferReference !== null
@@ -240,7 +264,7 @@ export const endHold = defineOperation({
       holdUntil: null,
       ...sent
         ? { attention: withAttention(order, 'transfer-check') }
-        : { paymentState: 'void', fulfilment: 'cancelled', cancelReason: 'unpaid', ...open && { attention: withAttention(order, 'payment-unclear') } },
+        : { paymentState: 'void', fulfilment: 'cancelled', cancelReason: 'unpaid', attention: withOpenMark(order, open) },
     }
     await saveOrder(ctx, id, change)
     if (!sent) {

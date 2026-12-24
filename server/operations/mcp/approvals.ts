@@ -216,16 +216,16 @@ export const listApprovals = defineOperation({
 
 /** The operation's own words about a waiting request. Without them the changes still say everything. */
 async function readFacts(ctx: OperationContext, row: Row, from: number, limit: number): Promise<Required<ReviewFacts>> {
-  const nothing = { summary: [], titles: {} }
+  const nothing = { summary: [], titles: {}, notes: [] }
   const operation = activeRegistry().get(row.operation)
   const request = openRequest(row)
   if (statusOf(row, ctx.now) !== 'pending' || !operation?.facts || !request) return nothing
   try {
     const { data, found } = parseInput(operation, request.input)
     const facts = await operation.facts(reviewContext(ctx, ctx.db, found), data, row.changes)
-    const { summary = [], titles = {} } = redact(facts, found) as ReviewFacts
+    const { summary = [], titles = {}, notes = [] } = redact(facts, found) as ReviewFacts
     const shown = JSON.stringify(row.changes.slice(from, from + limit))
-    return { summary, titles: Object.fromEntries(Object.entries(titles).filter(([reference]) => shown.includes(`"${reference}"`))) }
+    return { summary, notes, titles: Object.fromEntries(Object.entries(titles).filter(([reference]) => shown.includes(`"${reference}"`))) }
   }
   catch (error) {
     if (error instanceof OperationError) return nothing

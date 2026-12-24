@@ -28,7 +28,7 @@ ended connection in the audit log.
 A request stores that. Approving runs `review()` again and refuses if the answer differs, then runs the operation in the
 same transaction and compares what it recorded with `ctx.audit()`. So both return the same entries, `review()` takes the
 same locks as `run()`, and neither puts times, random values or new ids in them. Fields that may change while a
-request waits, such as stock, are listed in `volatile`; `facts()` adds a summary and titles for the person who decides.
+request waits, such as stock, are listed in `volatile`; `facts()` adds a summary, titles and notes for the person who decides.
 `tests/server/approval-contract.test.ts` needs a case for every such operation. They cannot have a `prepare()`.
 
 **After the commit.** `ctx.afterCommit()` runs work once the change is saved, and not at all if it was
@@ -148,9 +148,13 @@ backup; a fingerprint of it is, so that a wrong key is noticed.
    for an order that still wants it, and for one payment of it at a time. Otherwise the shop only looks.
 6. When the time for paying is over, the provider is asked once more before the goods are released. While the customer is
    still at the bank or the provider is silent, they stay held for up to an hour longer.
-   An order that ends or is cancelled with an open payment is marked `payment-unclear`. The provider is asked for 60 days
-   more, and staff can ask at any time with `orders.check-payment`. The mark goes with a definite answer, or when a person
-   states the outcome.
+   An order that ends or is cancelled with an open payment is marked. `payment-open` is the quiet mark: the provider says
+   that nothing was paid and has not closed the payment, which happens when a customer just leaves the page. It has its own
+   list and is not counted as a warning. `payment-unclear` is the warning: the provider said that the customer paid,
+   contradicts itself, or could not be asked. Either mark can turn into the other as answers come. The provider is asked for
+   60 days more, and staff can ask at any time with `orders.check-payment`. The mark goes with a definite answer, or when a
+   person states the outcome. Once the provider has said "paid" (`payments.unneeded_at`), only "given back" or "taken" is a
+   definite answer, and nobody can close the mark with "nothing was paid".
 7. A payment that arrives after that is still recorded. The order goes on if the goods are there. Otherwise, or when staff
    had cancelled it, it is marked for staff (`attention`), and stock never goes below zero.
 
@@ -161,13 +165,15 @@ open with `transfer-check`. A transfer that arrives after the order has ended ta
 The rule behind all this: a payment that may have been made never ends without a definite answer or a mark. Marks about money
 (`MONEY_ATTENTION` in `shared/orders.ts`) only go with a refund, a payment or a stated resolution.
 
-Unpaid orders hold goods, so one phone number can have three open at a time, and one internet address can place ten without
-payment within 24 hours (`selling.limits`). Only a keyed hash of the address is stored, for a day. IPv6 counts by /64. Private addresses
+Unpaid orders hold goods, so one phone number can have three open at a time, and one internet address can place 30 without
+payment within 24 hours (`selling.limits`). Orders to be paid on delivery count for the phone only: mobile carriers share addresses. Only a keyed hash of the address is stored, for a day. IPv6 counts by /64. Private addresses
 are not counted: behind a proxy, set `HOJREH_TRUST_PROXY=true`, or this limit does nothing.
 
 Payment state and fulfilment state are separate: an order can be paid and cancelled, or sent and not yet paid. Refunds are
 sent by a person and only recorded here. A customer follows an order through a link whose key is made from the order number
-and the shop's secret key, so changing that key ends all such links. The page shows neither the whole phone number nor the street.
+and the shop's secret key, so changing that key ends all such links. Secrets of
+drivers cannot be read then either: they count as not set, stay in the database in case the old key returns, and the panel
+says what to do. The page shows neither the whole phone number nor the street.
 The server takes the key out of the address before anything can log it, but a proxy in front may log whole addresses.
 
 Locks are taken in the order basket, order, payment, discount, products, variants by id. Stock and what is held are read in a

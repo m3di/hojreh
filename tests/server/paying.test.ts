@@ -1,12 +1,14 @@
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { auditLog, driverSettings, jobs, orderEvents, orders, payments, variants } from '../../server/db/schema'
+import { auditLog, driverSettings, jobs, orderEvents, orders, payments, secrets, variants } from '../../server/db/schema'
 import { claimJob, enqueue, finishJob } from '../../server/jobs/queue'
+import { createSecretBox } from '../../server/security/secret-box'
+import { checkSelling } from '../../server/operations/selling'
 import { retryDelay, runNextJob, startWorker } from '../../server/jobs/worker'
 import { VISITOR } from '../../server/operations/actor'
 import { adjustStock } from '../../server/operations/catalog/stock'
 import { cancelOrder, checkOrderPayment, clearAttention, recordRefund, reopenOrder } from '../../server/operations/orders/manage'
-import { countWaitingOrders } from '../../server/operations/orders/read'
+import { countWaitingOrders, listOrders } from '../../server/operations/orders/read'
 import { closeUnknownPayment, listUnknownPayments } from '../../server/operations/payments/unknown'
 import { trackOrder } from '../../server/operations/orders/track'
 import { beginPayment } from '../../server/operations/payments/settle'
@@ -267,7 +269,11 @@ describe('an order that is not paid', () => {
     expect(await shop.stock(cup)).toEqual({ stock: 5, held: 2 })
     await shop.later(number, 60)
     await shop.work()
-    expect(await shop.order(number)).toMatchObject({ fulfilment: 'cancelled', attention: ['payment-unclear'] })
+    // Many people just leave the page, so this is in sight and no warning.
+    expect(await shop.order(number)).toMatchObject({ fulfilment: 'cancelled', attention: ['payment-open'] })
+    const lists = await Promise.all((['attention', 'open'] as const).map(waiting => shop.run(listOrders, { waiting }, OWNER)))
+    expect(lists.map(list => list.orders.some(row => row.number === number))).toEqual([false, true])
+    expect(await shop.run(countWaitingOrders, {}, OWNER)).toMatchObject({ attention: lists[0]!.total, open: lists[1]!.total })
     expect(await shop.stock(cup)).toEqual({ stock: 5, held: 0 })
     // The bank says at last that nothing was paid.
     shop.bank.decline(authority)
@@ -320,8 +326,11 @@ describe('a payment that comes too late', () => {
     expect(await shop.stock(cup)).toEqual({ stock: 5, held: 4 })
     await expect(shop.run(reopenOrder, { order: number }, OWNER)).rejects.toMatchObject({ code: 'conflict' })
     await shop.run(adjustStock, { items: [{ variant: cup, change: 5 }], reason: 'received' }, OWNER)
+    // Agreeing to wait for the goods closes the warning, and the order can still go on.
+    await shop.run(clearAttention, { order: number, attention: 'paid-without-stock', resolution: 'agreed-with-customer', note: 'Waits for new goods' }, OWNER)
     expect(await shop.run(reopenOrder, { order: number }, OWNER)).toMatchObject({ fulfilment: 'new', attention: [] })
     expect(await shop.stock(cup)).toEqual({ stock: 8, held: 4 })
+    await expect(shop.run(reopenOrder, { order: number }, OWNER)).rejects.toMatchObject({ code: 'conflict' })
   })
 
   it('is recorded when the product is gone altogether', async () => {
@@ -334,7 +343,7 @@ describe('a payment that comes too late', () => {
 
   it('does not bring back what staff cancelled: the money has to go back', async () => {
     const { cup, number, authority, token } = await atTheBank()
-    expect(await shop.run(cancelOrder, { order: number }, OWNER)).toMatchObject({ attention: ['payment-unclear'] })
+    expect(await shop.run(cancelOrder, { order: number }, OWNER)).toMatchObject({ attention: ['payment-open'] })
     shop.bank.pay(authority)
     const before = shop.bank.calls.length
     await returnedPayment(shop.services, token)
@@ -422,13 +431,81 @@ describe('money that nobody knows about', () => {
   it('needs a stated outcome before the mark goes, and is reported if that was wrong', async () => {
     const { number, authority } = await atTheBank()
     await shop.run(cancelOrder, { order: number }, OWNER)
-    await expect(shop.run(clearAttention, { order: number, attention: 'payment-unclear' }, OWNER)).rejects.toMatchObject({ details: { reason: 'money_open' } })
-    expect(await shop.run(clearAttention, { order: number, attention: 'payment-unclear', resolution: 'nothing-was-paid' }, OWNER)).toMatchObject({ attention: [] })
+    await expect(shop.run(clearAttention, { order: number, attention: 'payment-open' }, OWNER)).rejects.toMatchObject({ details: { reason: 'money_open' } })
+    expect(await shop.run(clearAttention, { order: number, attention: 'payment-open', resolution: 'nothing-was-paid' }, OWNER)).toMatchObject({ attention: [] })
     shop.bank.pay(authority)
     await shop.later(number, 24 * 60)
     await shop.work()
-    expect(await shop.order(number)).toMatchObject({ paymentState: 'void', attention: ['payment-unclear'] })
+    expect(await shop.order(number)).toMatchObject({ paymentState: 'void', attention: ['payment-unclear'], payment: { paidAtProvider: true } })
     expect(shop.bank.session(authority).status).toBe('PAID')
+    // This time the bank has said that it was paid, so nobody can say that it was not.
+    await expect(shop.run(clearAttention, { order: number, attention: 'payment-unclear', resolution: 'nothing-was-paid' }, OWNER)).rejects.toMatchObject({ details: { reason: 'paid_at_provider' } })
+    expect(await shop.run(clearAttention, { order: number, attention: 'payment-unclear', resolution: 'provider-returned-it' }, OWNER)).toMatchObject({ attention: [] })
+    // Settled with that knowledge, so it is not marked again and again.
+    await shop.later(number, 24 * 60)
+    await shop.work()
+    expect((await shop.order(number)).attention).toEqual([])
+  })
+
+  it('is never called unpaid once the bank has said that it was paid', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { number, authority, token } = await atTheBank()
+    shop.bank.pay(authority)
+    // The inquiry says PAID, and the verification "not paid".
+    shop.bank.trouble.verify = Array(100).fill(-51)
+    await returnedPayment(shop.services, token)
+    expect(await shop.order(number)).toMatchObject({ paymentState: 'pending', payments: [{ state: 'waiting' }] })
+    await shop.later(number, 100)
+    await shop.work()
+    expect(await shop.order(number)).toMatchObject({ fulfilment: 'cancelled', attention: ['payment-unclear'] })
+    // Whatever else it says after that contradicts it.
+    for (const status of ['IN_BANK', 'FAILED'] as const) {
+      shop.bank.session(authority).status = status
+      await shop.run(checkOrderPayment, { order: number }, OWNER)
+      expect((await shop.order(number)).attention, status).toEqual(['payment-unclear'])
+    }
+    shop.bank.session(authority).status = 'REVERSED'
+    await shop.run(checkOrderPayment, { order: number }, OWNER)
+    expect(await shop.order(number)).toMatchObject({ attention: [], payments: [{ state: 'failed' }] })
+    shop.bank.trouble.verify = []
+    vi.restoreAllMocks()
+  })
+
+  it('turns from open into a warning when the bank says after all that it was paid', async () => {
+    const { number, authority } = await atTheBank()
+    await shop.run(cancelOrder, { order: number }, OWNER)
+    await shop.later(number, 4 * 24 * 60)
+    await shop.work()
+    expect((await shop.order(number)).attention).toEqual(['payment-open'])
+    shop.bank.pay(authority)
+    expect(await shop.run(checkOrderPayment, { order: number }, OWNER)).toMatchObject({ answers: ['unneeded'], attention: ['payment-unclear'] })
+  })
+})
+
+describe('a shop whose secret key has changed', () => {
+  it('goes on without that method, says so, and asks about its open payments once the key is back', async () => {
+    const { number, authority } = await atTheBank()
+    shop.bank.pay(authority)
+    const [before] = await shop.db.select().from(secrets)
+    const other = createSecretBox(Buffer.alloc(32, 99))
+    await shop.db.update(secrets).set({ ciphertext: other.seal(before!.name, MERCHANT) })
+    const check = await shop.run(checkSelling, {}, OWNER)
+    expect(check.payments.map(method => method.id)).toEqual(['manual-transfer', 'cash-on-delivery'])
+    expect(check.unreadable.map(method => method.id)).toEqual(['zarinpal'])
+
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await enqueue(shop.db, 'payments.reconcile', 'daily', {}, new Date('2020-01-01'))
+    await shop.work()
+    expect(said.mock.calls.flat().join()).toMatch(/zarinpal is in use and cannot be asked/)
+    await shop.later(number, 100)
+    await shop.work()
+    expect(await shop.order(number)).toMatchObject({ fulfilment: 'cancelled', attention: ['payment-unclear'] })
+    said.mockRestore()
+
+    await shop.db.update(secrets).set({ ciphertext: before!.ciphertext })
+    expect((await shop.run(checkSelling, {}, OWNER)).unreadable).toEqual([])
+    expect(await shop.run(checkOrderPayment, { order: number }, OWNER)).toMatchObject({ answers: ['paid'], attention: ['late-payment'] })
+    await shop.db.delete(jobs)
   })
 })
 

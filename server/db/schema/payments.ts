@@ -20,6 +20,7 @@ export const payments = pgTable('payments', {
   checkedAt: at('checked_at'),
   paidAt: at('paid_at'),
   captureAt: at('capture_at'),
+  /** When the provider first said that the customer paid while the shop did not have the money. */
   unneededAt: at('unneeded_at'),
   closedAt: at('closed_at'),
 }, table => [unique().on(table.driver, table.reference)])

@@ -84,7 +84,9 @@ async function checkOpenOrders(ctx: OperationContext, { limits }: Selling, phone
   }
   if (source !== null && limits.unpaidPerAddress) {
     const recent = await ctx.db.$count(orders, and(
-      eq(orders.source, source), gt(orders.placedAt, new Date(ctx.now.getTime() - 24 * 60 * MINUTE)), inArray(orders.paymentState, ['pending', 'void', 'on-delivery']),
+      eq(orders.source, source), gt(orders.placedAt, new Date(ctx.now.getTime() - 24 * 60 * MINUTE)), inArray(orders.paymentState, ['pending', 'void']),
+      // Paying at the door is how these are meant, and the limit of the phone covers them.
+      ne(orders.paymentFlow, 'on-delivery'),
     ))
     if (recent >= limits.unpaidPerAddress) throw new OperationError('conflict', 'Too many unpaid orders came from this internet address.', { reason: 'too_many_from_here' })
   }

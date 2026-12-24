@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { QUIET_ATTENTION } from '#shared/orders'
 import type { Attention, FulfilmentState, PaymentState } from '#shared/orders'
 
 /** An order in a list. */
@@ -44,7 +45,8 @@ const { stateOf, rials } = useOrderText()
         <span
           v-for="mark in order.attention"
           :key="mark"
-          class="badge badge-bad"
+          class="badge"
+          :class="{ 'badge-bad': !QUIET_ATTENTION.includes(mark) }"
         >{{ t(`panel.option.attention.${mark}`) }}</span>
       </span>
     </span>

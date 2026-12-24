@@ -36,7 +36,10 @@ export type PaymentStart
 export type PaymentResult
   = | { status: 'paid', transactionId: string }
     | { status: 'pending' }
-    | { status: 'failed', reason: string }
+    /** `returned`: the provider says that it gave the money back. That ends a payment also when it was paid before. */
+    | { status: 'failed', reason: string, returned?: boolean }
+    /** The provider says that the customer has paid, and taking the money had no definite answer. */
+    | { status: 'unclear', reason: string }
 
 /** `unconfirmed`: the customer has paid, and `verify` would take the money. */
 export type PaymentLook = PaymentResult | { status: 'unconfirmed' }
@@ -53,7 +56,8 @@ export interface PaymentDriver {
    * Asks the provider what happened. Called again for the same reference, it must give the same answer
    * and never charge twice. `amount` is what the order needs: a different paid amount is a failure.
    * `failed` means that the provider said so. When it cannot be asked, or its answer makes no sense, this throws:
-   * nobody knows then whether money moved, and the payment is asked about again later.
+   * the payment is asked about again later. Once the provider has said that the customer paid, answer `unclear` instead,
+   * whatever goes wrong after that: the order then never ends without a warning.
    */
   verify(payment: { reference: string, amount: Money }): Promise<PaymentResult>
   /**

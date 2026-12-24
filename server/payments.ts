@@ -1,7 +1,7 @@
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, like } from 'drizzle-orm'
 import type { Database } from './db/client'
-import { orders, payments } from './db/schema'
-import { drivers } from './drivers/registry'
+import { driverSettings, orders, payments, secrets } from './db/schema'
+import { drivers, secretName } from './drivers/registry'
 import type { PaymentDriver, PaymentLook } from './drivers/types'
 import { enqueue } from './jobs/queue'
 import type { JobHandler } from './jobs/worker'
@@ -63,7 +63,7 @@ export async function startPayment({ run, driver, url }: PaymentServices, order:
   }
 }
 
-/** `unclear`: the provider could not be asked, and nothing has changed. `unneeded`: paid there, and not confirmed. */
+/** `unclear`: the provider could not be asked, or contradicts itself. `unneeded`: paid there, and not confirmed. */
 export type Checked = 'paid' | 'failed' | 'waiting' | 'unneeded' | 'unclear'
 
 /**
@@ -92,6 +92,8 @@ export async function checkPayment({ db, run, driver }: PaymentServices, id: str
     toOperationError(error, 'payment check')
     return 'unclear'
   }
+  // The log keeps the reason also when the payment is confirmed later.
+  if (result.status === 'unclear') console.warn(`[payments] ${id} is paid at ${payment.driver} and not confirmed: ${result.reason}`)
   return (await run(settlePayment, { payment: id, result }, SYSTEM)).state
 }
 
@@ -120,10 +122,21 @@ async function followPayment(services: PaymentServices, id: string, now: Date): 
   return new Date(now.getTime() + (age > UNCLEAR_AFTER ? DAY : Math.min(Math.max(5 * MINUTE, age / 3), 6 * HOUR)))
 }
 
+/** Whether the owner has set this driver up, or an order still has an open payment there. */
+async function isInUse(db: Database, driver: string): Promise<boolean> {
+  return await db.$count(secrets, like(secrets.name, `${secretName({ kind: 'payment', id: driver }, '')}%`)) > 0
+    || await db.$count(driverSettings, and(eq(driverSettings.kind, 'payment'), eq(driverSettings.driver, driver), driverSettings.enabled)) > 0
+    || await db.$count(payments, and(eq(payments.driver, driver), eq(payments.state, 'waiting'))) > 0
+}
+
 /** Looks for payments that were made and never confirmed, at every provider that can list them. */
 async function reconcile(services: PaymentServices) {
   for (const { kind, id } of drivers) {
-    const provider = kind === 'payment' ? await services.driver(id, { evenDisabled: true }) : null
+    if (kind !== 'payment') continue
+    const provider = await services.driver(id, { evenDisabled: true })
+    if (!provider && await isInUse(services.db, id)) {
+      console.error(`[payments] ${id} is in use and cannot be asked for unconfirmed payments: its settings are not complete, or HOJREH_SECRET_KEY has changed and its secrets cannot be read.`)
+    }
     if (!provider?.listUnconfirmed) continue
     const { complete, payments: list } = await provider.listUnconfirmed()
     if (!complete) console.warn(`[payments] ${id} lists only its latest unconfirmed payments, and there may be more.`)

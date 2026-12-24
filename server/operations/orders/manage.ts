@@ -11,7 +11,7 @@ import type { AuditEntry, OperationContext, ReviewContext } from '../define'
 import { defineOperation } from '../define'
 import { OperationError } from '../errors'
 import {
-  existingVariants, goodsAreThere, isOpen, itemsOf, moneyOf, paidStateFor, planMoney, readOrder, record, releaseStock, returnStock, saveOrder, stateOf, takeStock,
+  existingVariants, goodsAreThere, isOpen, isPaidAtProvider, itemsOf, moneyOf, paidStateFor, planMoney, readOrder, record, releaseStock, returnStock, saveOrder, stateOf, takeStock,
   wantsMoney, withAttention, withoutAttention,
 } from './common'
 import type { OrderChange, OrderItemRow, OrderRow } from './common'
@@ -19,7 +19,7 @@ import { orderField } from './read'
 import { checkPayment } from '../../payments'
 import { getDb, getDriver, getConfig, runOperation } from '../../runtime'
 import { enqueue } from '../../jobs/queue'
-import { openPayments } from '../payments/settle'
+import { markOfOpen, withOpenMark } from '../payments/settle'
 
 const noteField = personalField(z.string().trim().max(1000)).optional().describe('For staff only. Customers never see it')
 
@@ -135,6 +135,9 @@ async function planClear(ctx: ReviewContext, { order: number, attention, resolut
     // The shop has this money in its books, so it cannot be explained away.
     if (resolution !== 'agreed-with-customer') throw refuse(order, 'has money that was paid. Record what was sent back with orders.record-refund.', 'money_open')
   }
+  if (resolution === 'nothing-was-paid' && (await ctx.db.select().from(payments).where(eq(payments.orderId, order.id))).some(isPaidAtProvider)) {
+    throw refuse(order, 'has a payment that was made, says its provider. So it was returned, or something was agreed with the customer.', 'paid_at_provider')
+  }
   if (resolution === 'agreed-with-customer' && !note) {
     throw new OperationError('invalid_input', 'Say in note what was agreed.', { issues: [{ path: 'note', code: 'custom', message: 'Needed with agreed-with-customer' }] })
   }
@@ -151,7 +154,7 @@ const clearInput = z.strictObject({
   order: orderField,
   attention: z.enum(ATTENTION),
   resolution: z.enum(RESOLUTIONS).optional().describe(
-    `Needed for ${MONEY_ATTENTION.join(', ')}. nothing-was-paid: somebody has looked at the account or the provider's panel. provider-returned-it: the provider gave the money back. `
+    `Needed for ${MONEY_ATTENTION.join(', ')}. nothing-was-paid: somebody has looked at the account or the provider's panel; refused when the provider says that the customer paid. provider-returned-it: the provider gave the money back. `
     + 'agreed-with-customer: the customer keeps something else for it; say what in note'),
   note: noteField,
 })
@@ -169,7 +172,7 @@ export const clearAttention = defineOperation({
     const { order, change, entries } = await planClear(ctx, input)
     const { attention, resolution, note } = input
     // The provider is still asked about these now and then, in case the resolution was wrong.
-    if (attention === 'payment-unclear') {
+    if (attention === 'payment-unclear' || attention === 'payment-open') {
       await ctx.db.update(payments).set({ state: 'failed', failure: `closed by a person: ${resolution}`, closedAt: ctx.now })
         .where(and(eq(payments.orderId, order.id), eq(payments.flow, 'online'), inArray(payments.state, ['starting', 'waiting'])))
     }
@@ -231,7 +234,7 @@ export const confirmTransfer = defineOperation({
   risk: 'approval',
   input: z.strictObject({ order: orderField }),
   review: async (ctx, { order }) => (await planTransfer(ctx, order)).entries,
-  facts: (ctx, { order }) => orderFacts(ctx, order),
+  facts: async (ctx, { order }) => ({ ...await orderFacts(ctx, order), notes: ['own-bank-app'] }),
   async run(ctx, { order: number }) {
     const { order, there, change, entries } = await planTransfer(ctx, number)
     await receive(ctx, order, order.number)
@@ -248,36 +251,41 @@ export const confirmTransfer = defineOperation({
 const cancelInput = z.strictObject({
   order: orderField,
   restock: z.boolean().default(true).describe('Put the goods back into the stock. false when they are lost or damaged'),
+  nothingArrived: z.literal(true).optional().describe('Only when the customer said that a transfer was sent, and somebody has looked at the account and it is not there. Without it the order keeps the mark transfer-check'),
   note: noteField,
 })
 
-async function planCancel(ctx: ReviewContext, { order: number, restock }: z.output<typeof cancelInput>) {
+async function planCancel(ctx: ReviewContext, { order: number, restock, nothingArrived }: z.output<typeof cancelInput>) {
   const order = await readOrder(ctx, number, { lock: true })
   if (!isOpen(order.fulfilment)) throw refuse(order, `is ${order.fulfilment}, so it cannot be cancelled.`, 'wrong_state')
+  const isTransferOpen = order.paymentState === 'pending' && order.transferReference !== null
+  if (nothingArrived && !isTransferOpen) throw refuse(order, 'does not wait for a transfer that the customer has sent, so leave out nothingArrived.', 'wrong_state')
   const items = await itemsOf(ctx, order.id)
   const existing = await existingVariants(ctx, items)
   const { kept } = await moneyOf(ctx, order.id)
   // Money that may be on its way stays in sight.
   const marks: Attention[] = [
-    ...await openPayments(ctx, order.id) ? ['payment-unclear' as const] : [],
-    ...order.paymentState === 'pending' && order.transferReference !== null ? ['transfer-check' as const] : [],
+    ...isTransferOpen && !nothingArrived ? ['transfer-check' as const] : [],
     ...kept > 0 ? ['refund-due' as const] : [],
   ]
+  const gone: Attention[] = [...kept > 0 ? ['late-payment' as const, 'paid-without-stock' as const] : [], ...nothingArrived ? ['transfer-check' as const] : []]
   const change: OrderChange = {
     fulfilment: 'cancelled',
     cancelReason: 'staff',
     stockState: 'none',
     holdUntil: null,
     paymentState: order.paymentState === 'pending' || order.paymentState === 'on-delivery' ? 'void' : order.paymentState,
-    attention: withAttention({ attention: kept > 0 ? withoutAttention(order, 'late-payment', 'paid-without-stock') : order.attention }, ...marks),
+    attention: withAttention({ attention: withoutAttention({ attention: withOpenMark(order, await markOfOpen(ctx, order)) }, ...gone) }, ...marks),
   }
-  const back = order.stockState === 'taken' && restock ? items.filter(item => existing.has(item.variantId)) : []
+  const taken = order.stockState === 'taken' ? items : []
+  const back = restock ? taken.filter(item => existing.has(item.variantId)) : []
+  const lost = taken.filter(item => !back.includes(item))
   const entries: AuditEntry[] = [{
     target: number,
     before: { ...stateOf(order), stock: order.stockState },
-    after: { ...stateOf({ ...order, ...change }), stock: 'none', returned: goods(back), toRefund: kept },
+    after: { ...stateOf({ ...order, ...change }), stock: lost.length && !restock ? 'lost' : 'none', returned: goods(back), ...lost.length && { notReturned: goods(lost) }, ...nothingArrived && { resolution: 'nothing-was-paid' }, toRefund: kept },
   }]
-  return { order, items, back, change, entries }
+  return { order, back, change, entries }
 }
 
 export const cancelOrder = defineOperation({
@@ -288,7 +296,7 @@ export const cancelOrder = defineOperation({
   risk: 'approval',
   input: cancelInput,
   review: async (ctx, input) => (await planCancel(ctx, input)).entries,
-  facts: (ctx, { order }) => orderFacts(ctx, order),
+  facts: async (ctx, { order }, [change]) => ({ ...await orderFacts(ctx, order), notes: (change?.after as { notReturned?: unknown } | undefined)?.notReturned ? ['goods-not-returned'] : [] }),
   async run(ctx, input) {
     const { order, back, change, entries } = await planCancel(ctx, input)
     await releaseStock(ctx, order.id)
@@ -296,7 +304,7 @@ export const cancelOrder = defineOperation({
     await saveOrder(ctx, order.id, change)
     // An online payment that is still open stays: it may turn out to be paid, and then has to go back.
     await ctx.db.update(payments).set({ state: 'failed', failure: 'order cancelled' }).where(and(eq(payments.orderId, order.id), eq(payments.state, 'waiting'), ne(payments.flow, 'online')))
-    await record(ctx, order.id, 'cancelled', {}, input.note)
+    await record(ctx, order.id, 'cancelled', input.nothingArrived ? { resolution: 'nothing-was-paid' } : {}, input.note)
     entries.forEach(entry => ctx.audit(entry))
     return { number: order.number, ...stateOf({ ...order, ...change }) }
   },
@@ -352,11 +360,14 @@ export const recordRefund = defineOperation({
 export const reopenOrder = defineOperation({
   ...write,
   name: 'orders.reopen',
-  description: 'Lets a paid order without goods go on, once they are in stock again: takes them out of the stock and removes the mark.',
+  description: 'Lets a paid order without goods go on, once they are in stock again: takes them out of the stock and removes the mark. '
+    + 'Also after paid-without-stock was closed as agreed. An order that staff cancelled stays cancelled.',
   input: z.strictObject({ order: orderField, note: noteField }),
   async run(ctx, { order: number, note }) {
     const order = await readOrder(ctx, number, { lock: true })
-    if (!order.attention.includes('paid-without-stock') || order.paymentState !== 'paid') throw refuse(order, 'is not a paid order that waits for goods.', 'wrong_state')
+    // Sent or delivered orders have had their goods, and those that staff cancelled gave them back.
+    const lacksGoods = order.stockState === 'none' && (order.fulfilment === 'cancelled' ? order.cancelReason === 'unpaid' : order.fulfilment === 'new')
+    if (!lacksGoods || order.paymentState !== 'paid') throw refuse(order, 'is not a paid order that waits for goods.', 'wrong_state')
     await takeStock(ctx, order, await itemsOf(ctx, order.id))
     return apply(ctx, order, { fulfilment: 'new', cancelReason: null, stockState: 'taken', attention: withoutAttention(order, 'paid-without-stock') }, { type: 'reopened', note })
   },
@@ -367,7 +378,7 @@ export const checkOrderPayment = defineOperation({
   ...write,
   name: 'orders.check-payment',
   description: 'Asks the payment provider now what became of the online payments of an order that are not confirmed, and applies the answer. '
-    + 'Use it for payment-unclear. unneeded: the customer has paid, and the shop has not taken the money since the order does not need it. unclear: the provider gave no usable answer.',
+    + 'Use it for payment-unclear, and for payment-open when the customer says that they paid. unneeded: the customer has paid, and the shop has not taken the money since the order does not need it. unclear: the provider gave no usable answer, or contradicts itself.',
   destructive: false,
   input: z.strictObject({ order: orderField }),
   async prepare({ now }, { order: number }) {

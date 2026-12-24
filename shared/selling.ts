@@ -45,8 +45,8 @@ export const sellingSchema = z.strictObject({
     minimum: amount.default(0).describe('Goods must cost at least this many rials before a discount'),
     perItem: z.int().min(1).max(1000).default(10).describe('The most of one variant in an order'),
     openPerPhone: z.int().min(0).max(100).default(3).describe('Unpaid orders that one phone number can have open at a time. 0 for no limit'),
-    unpaidPerAddress: z.int().min(0).max(10_000).default(10)
-      .describe('Orders without payment from one internet address within 24 hours. Many phones can share an address, so raise it when customers are refused. 0 for no limit'),
+    unpaidPerAddress: z.int().min(0).max(10_000).default(30)
+      .describe('Orders without payment from one internet address within 24 hours, not counting those to be paid on delivery. Mobile carriers share addresses between many phones, so raise it when customers are refused. 0 for no limit'),
   }).prefault({}),
   hold: z.strictObject({
     onlineMinutes: z.int().min(15).max(180).default(30).describe('How long goods are held for an online payment'),

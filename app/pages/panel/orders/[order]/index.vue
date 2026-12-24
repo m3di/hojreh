@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Attention } from '#shared/orders'
-import { canCancel, moneyKept, progressOf, warningOf } from '~/forms/order'
-import type { Step, WarningAction } from '~/forms/order'
+import { canCancel, moneyKept, progressOf, warningOf, weightiestAnswer } from '~/forms/order'
+import type { Answer, Step, WarningAction } from '~/forms/order'
 
 definePageMeta({ layout: 'panel', middleware: 'staff' })
 
@@ -49,11 +49,13 @@ const run = (work: () => Promise<unknown>) => act(async () => {
 
 const dialog = ref<'ship' | 'cancel' | 'refund' | 'resolve' | null>(null)
 const resolving = ref<Attention | null>(null)
+/** Cancelling from the warning about a transfer says that somebody has looked for it. */
+const nothingArrived = ref(false)
 const isOpen = computed({ get: () => dialog.value !== null, set: value => void (value || (dialog.value = null)) })
 
 /** What the provider said when it was asked just now. */
-const answer = ref<string | null>(null)
-const answerText = computed(() => answer.value ? t(`panel.orders.checked.${answer.value as 'paid'}`, { provider: provider.value }) : '')
+const answer = ref<Answer | null>(null)
+const answerText = computed(() => answer.value ? t(`panel.orders.checked.${answer.value}`, { provider: provider.value }) : '')
 /** The warning whose question the answer belongs to; without one it stands with the next step. */
 const asksAbout = computed(() => order.value?.attention.find(item => warningOf(item, order.value!).actions.includes('check-payment')) ?? null)
 const amounts = computed(() => ({ amount: rials(order.value?.total ?? 0), number }))
@@ -62,6 +64,18 @@ const reference = computed(() => data.value?.customer?.writtenByCustomer.transfe
 async function step(name: Step) {
   answer.value = null
   switch (name) {
+    case 'cancel': return askToCancel()
+    case 'reopen': {
+      if (!await confirm({
+        title: { key: 'panel.orders.reopen.title', values: { number } },
+        lines: [{ key: 'panel.orders.reopen.text' }],
+        confirm: 'panel.orders.reopen.confirm',
+      })) return
+      return void await run(async () => {
+        await operation('orders.reopen', { order: number })
+        done('panel.orders.reopen.done', { number })
+      })
+    }
     case 'ship': return void (dialog.value = 'ship')
     case 'prepare': return void await run(async () => {
       await operation('orders.prepare', { order: number })
@@ -106,26 +120,28 @@ async function step(name: Step) {
       })
     }
     case 'check-payment': return void await run(async () => {
-      answer.value = (await operation('orders.check-payment', { order: number })).answers.at(-1) ?? null
+      answer.value = weightiestAnswer((await operation('orders.check-payment', { order: number })).answers)
     })
   }
+}
+
+function askToCancel(looked = false) {
+  nothingArrived.value = looked
+  dialog.value = 'cancel'
 }
 
 async function settle(attention: Attention, action: WarningAction) {
   answer.value = null
   switch (action) {
     case 'check-payment':
+    case 'reopen':
     case 'confirm-transfer': return step(action)
-    case 'refund':
-    case 'cancel': return void (dialog.value = action)
+    case 'cancel': return askToCancel(true)
+    case 'refund': return void (dialog.value = action)
     case 'resolve':
       resolving.value = attention
       return void (dialog.value = 'resolve')
     case 'seen': return void await run(() => operation('orders.clear-attention', { order: number, attention }))
-    case 'reopen': return void await run(async () => {
-      await operation('orders.reopen', { order: number })
-      done('panel.orders.reopen.done', { number })
-    })
   }
 }
 
@@ -355,7 +371,7 @@ const paymentText = computed(() => {
               v-if="mayWrite && canCancel(order)"
               class="button button-quiet"
               type="button"
-              @click="dialog = 'cancel'"
+              @click="askToCancel()"
             >
               {{ t('panel.orders.cancel') }}
             </button>
@@ -388,6 +404,7 @@ const paymentText = computed(() => {
     <PanelOrderCancelDialog
       v-if="dialog === 'cancel'"
       v-model="isOpen"
+      :nothing-arrived="nothingArrived"
       :order="order"
       @done="finished"
     />

@@ -19,9 +19,11 @@ encrypted, entered only in the panel, and never returned.
 | Feed | product export | Torob, Google |
 
 A payment driver's `verify` says `failed` only when the provider said so, and throws when it could not find out: the shop then
-asks again instead of cancelling a paid order. Amounts are in rials, and a driver tells its provider so.
+asks again instead of cancelling a paid order. Once the provider has said that the customer paid, it answers `unclear` for
+whatever goes wrong while taking the money, and `failed` only counts after that with `returned`. Amounts are in rials, and a driver tells its provider so.
 
-- **Zarinpal** follows version 4 of its documented API. It is tested only against a stand-in on the same machine
+- **Zarinpal** follows version 4 of its documented API. After its inquiry says PAID or VERIFIED, every other answer to the
+  verification is unclear, also -51 ("not paid"). It is tested only against a stand-in on the same machine
   (`tests/support/zarinpal.ts`). Try a small real payment before opening a shop.
 - **Manual transfer** shows a card number or IBAN. The customer enters a reference, and staff confirm the money. A reference
   can also be sent for an order that has ended.

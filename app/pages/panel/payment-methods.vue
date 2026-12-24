@@ -28,6 +28,11 @@ const saved = async () => { check.value = await operation('selling.check', {}).c
       @retry="refresh()"
     />
     <template v-else>
+      <PanelLostSecrets
+        v-if="check"
+        :methods="check.unreadable"
+        here
+      />
       <PanelSellingState
         v-if="check"
         :check="check"

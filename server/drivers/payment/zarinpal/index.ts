@@ -8,7 +8,7 @@ const TIMEOUT = 10_000
 const MAX_ANSWER = 64 * 1024
 
 /**
- * What Zarinpal says about a payment that was not made. Everything else means "not known": this shop started the payment
+ * What Zarinpal says about a payment that was not made, when asked where it stands. Everything else means "not known": this shop started the payment
  * with this reference and amount, so "unknown reference" (-54, -55), "another merchant" (-53) or "another amount" (-50)
  * says that something is wrong, such as a changed merchant code, and not that the customer has not paid.
  */
@@ -80,26 +80,33 @@ export const zarinpal = defineDriver({
     }
 
     /** Where the payment stands. Asking changes nothing. */
-    async function inquire(reference: string): Promise<'pending' | 'paid' | 'verified' | { reason: string }> {
+    async function inquire(reference: string): Promise<'pending' | 'paid' | 'verified' | { reason: string, returned?: boolean }> {
       const { code, data } = await call('inquiry', { authority: reference })
       switch (data.status) {
         case 'IN_BANK': return 'pending'
         case 'PAID': return 'paid'
         case 'VERIFIED': return 'verified'
         case 'FAILED': return { reason: 'not paid' }
-        case 'REVERSED': return { reason: 'given back to the customer' }
+        case 'REVERSED': return { reason: 'given back to the customer', returned: true }
       }
       if (code !== null && FAILURES[code]) return { reason: FAILURES[code] }
       throw new Error(`Zarinpal answered an inquiry with code ${code} and an unknown status`)
     }
 
-    /** Takes the money, or finds that it was taken before (101). */
+    /**
+     * Takes the money, or finds that it was taken before (101). Zarinpal has just said that the customer paid, so nothing
+     * else is an end, not even "not paid" (-51): that contradicts it.
+     */
     async function confirm({ reference, amount }: { reference: string, amount: Money }): Promise<PaymentResult> {
       // The amount is always in rials here. Zarinpal compares it with what was paid.
-      const { code, data } = await call('verify', { amount: amount.amount, authority: reference })
-      if (code === 100 || code === 101) return { status: 'paid', transactionId: String(data.ref_id ?? 'unknown') }
-      if (code !== null && FAILURES[code]) return { status: 'failed', reason: FAILURES[code] }
-      throw new Error(`Zarinpal answered a verification with code ${code}`)
+      try {
+        const { code, data } = await call('verify', { amount: amount.amount, authority: reference })
+        if (code === 100 || code === 101) return { status: 'paid', transactionId: String(data.ref_id ?? 'unknown') }
+        return { status: 'unclear', reason: `Zarinpal answered a verification with code ${code}` }
+      }
+      catch (error) {
+        return { status: 'unclear', reason: (error as Error).message }
+      }
     }
 
     return {

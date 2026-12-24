@@ -234,6 +234,7 @@
   "panel.drivers.nothing": "Always on, with nothing to set.",
   "panel.drivers.saved": "The settings of {name} are saved.",
   "panel.drivers.secret.stored": "Stored. Enter a new value to replace it, or leave this empty.",
+  "panel.drivers.secret.lost": "Stored with another HOJREH_SECRET_KEY and not readable. Put the old key back, or enter the same value again.",
   "panel.drivers.secret.removed": "Will be removed when you save.",
   "panel.drivers.secret.remove": "Remove the stored value",
   "panel.drivers.secret.keep": "Keep it after all",

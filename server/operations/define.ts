@@ -55,6 +55,8 @@ export interface ReviewFacts {
   summary?: { name: string, value: string | number, kind?: 'money' | 'percent' }[]
   /** What references are called, to show beside them. */
   titles?: Record<string, Translated>
+  /** What to know or do before deciding. Each has a text in the panel: `panel.approvals.note.<name>`. */
+  notes?: string[]
 }
 
 export interface Operation<

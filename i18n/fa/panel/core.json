@@ -234,6 +234,7 @@
   "panel.drivers.nothing": "همیشه روشن است و تنظیمی نیاز ندارد.",
   "panel.drivers.saved": "تنظیمات {name} ذخیره شد.",
   "panel.drivers.secret.stored": "ذخیره شده است. برای جایگزینی، مقدار تازه را بنویسید؛ وگرنه خالی بگذارید.",
+  "panel.drivers.secret.lost": "با HOJREH_SECRET_KEY دیگری ذخیره شده و خوانده نمی‌شود. کلید قبلی را برگردانید یا همان مقدار را دوباره بنویسید.",
   "panel.drivers.secret.removed": "با ذخیره کردن پاک می‌شود.",
   "panel.drivers.secret.remove": "پاک کردن مقدار ذخیره‌شده",
   "panel.drivers.secret.keep": "پاک نشود",

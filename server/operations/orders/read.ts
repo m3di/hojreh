@@ -1,7 +1,7 @@
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { normalizePhone } from '../../../shared/contact'
-import { FULFILMENT_STATES, ATTENTION, PAYMENT_STATES, readOrderNumber } from '../../../shared/orders'
+import { FULFILMENT_STATES, ATTENTION, PAYMENT_STATES, QUIET_ATTENTION, readOrderNumber } from '../../../shared/orders'
 import { personalField } from '../../../shared/private-fields'
 import { provinceName } from '../../../shared/regions'
 import { toReference } from '../../../shared/references'
@@ -11,7 +11,7 @@ import { CURRENCY } from '../catalog/inputs'
 import { defineOperation } from '../define'
 import { OperationError } from '../errors'
 import { noInput } from '../inputs'
-import { itemsOf, moneyOf, readOrder } from './common'
+import { isPaidAtProvider, itemsOf, moneyOf, readOrder } from './common'
 
 export const orderField = z.string().max(40).describe('Number of an order, such as O-7KQ2MDXR').transform((text, ctx) => {
   const number = readOrderNumber(text)
@@ -21,7 +21,8 @@ export const orderField = z.string().max(40).describe('Number of an order, such 
 })
 
 const WAITING = {
-  attention: sql`${orders.attention} <> '{}'`,
+  attention: sql`not ${orders.attention} <@ ${sql.raw(`array[${QUIET_ATTENTION.map(name => `'${name}'`).join()}]::text[]`)}`,
+  open: sql`${orders.attention} @> array['payment-open']`,
   transfer: or(
     and(eq(orders.paymentState, 'pending'), eq(orders.paymentFlow, 'transfer'), isNotNull(orders.transferReference)),
     sql`${orders.attention} @> array['transfer-check']`,
@@ -41,6 +42,7 @@ export const countWaitingOrders = defineOperation({
     return {
       attention: await ctx.db.$count(orders, WAITING.attention),
       transfer: await ctx.db.$count(orders, WAITING.transfer),
+      open: await ctx.db.$count(orders, WAITING.open),
       sending: await ctx.db.$count(orders, WAITING.sending),
       unknownPayments: await ctx.db.$count(unknownPayments, isNull(unknownPayments.closedAt)),
     }
@@ -55,8 +57,9 @@ export const listOrders = defineOperation({
   input: z.strictObject({
     paymentState: z.enum(PAYMENT_STATES).optional(),
     fulfilment: z.enum(FULFILMENT_STATES).optional(),
-    waiting: z.enum(['attention', 'transfer', 'sending']).optional()
-      .describe('attention: something is wrong. transfer: a customer says the money was sent. sending: paid or to be paid on delivery, and not sent yet'),
+    waiting: z.enum(['attention', 'transfer', 'sending', 'open']).optional()
+      .describe('attention: something is wrong. transfer: a customer says the money was sent. sending: paid or to be paid on delivery, and not sent yet. '
+        + 'open: ended while its payment was still open at the bank, which says nothing was paid. Nothing to do, unless the customer says otherwise'),
     before: orderField.optional().describe('To get the next page: the `next` of the last one'),
     limit: z.int().min(1).max(100).default(30),
   }),
@@ -149,7 +152,14 @@ export const getOrder = defineOperation({
       total: order.total,
       paid,
       refunded,
-      payment: { id: order.paymentDriver, name: order.paymentName, flow: order.paymentFlow, transferSent: order.transferReference !== null },
+      payment: {
+        id: order.paymentDriver,
+        name: order.paymentName,
+        flow: order.paymentFlow,
+        transferSent: order.transferReference !== null,
+        /** The provider says that the customer paid, and the shop has not got the money. */
+        paidAtProvider: tries.some(isPaidAtProvider),
+      },
       payments: tries.map(row => ({ driver: row.driver, amount: row.amount, state: row.state, transactionId: row.transactionId, failure: row.failure, createdAt: row.createdAt, paidAt: row.paidAt })),
       refunds: back.map(row => ({ amount: row.amount, reference: row.reference, at: row.at, by: row.actorLabel })),
       shipping: { carrier: order.carrier, trackingCode: order.trackingCode, trackingUrl: order.trackingUrl },

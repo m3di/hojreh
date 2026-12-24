@@ -56,7 +56,8 @@ end, or the shop does not start. The rest can stay. Run the `sed` line
 only once: the database keeps its first password, and stored secrets need their key.
 
 **Copy `.env` to a safe place now, apart from the backups.** Without `HOJREH_SECRET_KEY` nobody can read stored
-secrets such as payment keys again, and backups do not contain it.
+secrets such as payment keys again, and backups do not contain it. With another key the shop still runs, but payment methods with a
+secret are off until the same merchant code is entered again, and order links that customers have stop working.
 
 ```sh
 docker compose up -d --wait

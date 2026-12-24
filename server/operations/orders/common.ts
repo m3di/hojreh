@@ -67,6 +67,9 @@ export async function existingVariants(ctx: ReviewContext, items: Pick<OrderItem
   return new Set(rows.map(row => row.id))
 }
 
+/** The provider has said that the customer paid, the shop has no money, and nobody has settled it yet. */
+export const isPaidAtProvider = (payment: Pick<typeof payments.$inferSelect, 'state' | 'unneededAt'>) => payment.state === 'waiting' && payment.unneededAt !== null
+
 /** Money that came in and went back, from the payments and refunds themselves. */
 export async function moneyOf(ctx: ReviewContext, orderId: number) {
   const sum = (rows: { amount: number }[]) => rows.reduce((total, row) => total + row.amount, 0)

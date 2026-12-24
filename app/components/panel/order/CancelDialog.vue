@@ -4,7 +4,7 @@ import type { OrderState } from '~/forms/order'
 
 /** Cancelling moves no money, and that has to be understood before it is done. */
 const open = defineModel<boolean>({ required: true })
-const props = defineProps<{ order: OrderState & { number: string, fulfilment: string } }>()
+const props = defineProps<{ order: OrderState & { number: string, fulfilment: string }, /** Somebody has looked for the transfer, and it is not there. */ nothingArrived?: boolean }>()
 const emit = defineEmits<{ done: [] }>()
 const { t } = useLanguage()
 const { rials } = useOrderText()
@@ -15,11 +15,21 @@ const { busy, problem, act } = useAction()
 const restock = ref('yes')
 const note = ref('')
 const kept = computed(() => moneyKept(props.order))
+const text = computed(() => {
+  if (props.nothingArrived) return 'panel.orders.cancel.nothingArrived'
+  if (props.order.paymentState === 'refunded') return 'panel.orders.cancel.refunded'
+  return props.order.paymentState === 'pending' ? 'panel.orders.cancel.pending' : 'panel.orders.cancel.unpaid'
+})
 /** Goods that are only held go back by themselves. */
 const isTaken = computed(() => props.order.stock === 'taken')
 
 const save = () => act(async () => {
-  await operation('orders.cancel', { order: props.order.number, restock: !isTaken.value || restock.value === 'yes', note: note.value.trim() || undefined })
+  await operation('orders.cancel', {
+    order: props.order.number,
+    restock: !isTaken.value || restock.value === 'yes',
+    nothingArrived: props.nothingArrived || undefined,
+    note: note.value.trim() || undefined,
+  })
   done('panel.orders.cancel.done', { number: props.order.number })
   open.value = false
   emit('done')
@@ -38,7 +48,7 @@ const save = () => act(async () => {
       {{ t('panel.orders.cancel.money', { amount: rials(kept) }) }}
     </p>
     <p v-else>
-      {{ t(order.paymentState === 'pending' ? 'panel.orders.cancel.pending' : 'panel.orders.cancel.unpaid') }}
+      {{ t(text) }}
     </p>
     <form
       class="stack"

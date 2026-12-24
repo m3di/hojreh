@@ -6,7 +6,7 @@ import type { ReviewContext } from '../define'
 import { defineOperation } from '../define'
 import { patchWith, readDocumentRow, writeDocumentRow } from '../document-row'
 import { noInput, patchInput } from '../inputs'
-import { paymentMethods } from '../payments/methods'
+import { paymentMethods, unreadableMethods } from '../payments/methods'
 
 export const readSelling = async (ctx: ReviewContext) => (await readDocumentRow(ctx, selling, sellingDocument)).doc
 
@@ -43,7 +43,8 @@ export const SELLING_BLOCKERS = ['nothing-to-sell', 'no-delivery', 'no-payment',
 export const checkSelling = defineOperation({
   name: 'selling.check',
   description: 'Whether customers can order now, and if not, everything that is in the way: nothing-to-sell (no product on the shop), no-delivery (no active '
-    + 'delivery method), no-payment (no way to pay is set up), only-test-payment (no order brings real money), paused (ordering is closed).',
+    + 'delivery method), no-payment (no way to pay is set up), only-test-payment (no order brings real money), paused (ordering is closed). '
+    + 'unreadable: payment methods whose secrets were stored with another HOJREH_SECRET_KEY. Only the owner can enter them again.',
   kind: 'read',
   input: noInput,
   permission: 'settings.read',
@@ -60,7 +61,7 @@ export const checkSelling = defineOperation({
       'paused': !ordering.open,
     }
     const blockers = SELLING_BLOCKERS.filter(name => inTheWay[name])
-    return { ready: blockers.length === 0, blockers, payments: methods.map(({ id, name, test }) => ({ id, name, test })) }
+    return { ready: blockers.length === 0, blockers, payments: methods.map(({ id, name, test }) => ({ id, name, test })), unreadable: await unreadableMethods(ctx) }
   },
 })
 

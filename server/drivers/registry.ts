@@ -28,6 +28,27 @@ export function secretName(driver: Pick<DriverDefinition, 'kind' | 'id'>, field:
   return `driver/${driver.kind}/${driver.id}/${field}`
 }
 
+/**
+ * The stored secrets of a driver. One that cannot be opened counts as not set: HOJREH_SECRET_KEY has changed. It stays in
+ * the database, because it can be read again once the old key is back.
+ */
+export async function readSecrets(db: Database | Transaction, driver: DriverDefinition, box: Pick<SecretBox, 'open'>) {
+  const names = new Map(secretFieldNames(driver).map(field => [secretName(driver, field), field]))
+  const values: Record<string, string> = {}
+  const unreadable: string[] = []
+  const rows = names.size ? await db.select().from(secrets).where(inArray(secrets.name, [...names.keys()])) : []
+  for (const { name, ciphertext } of rows) {
+    const field = names.get(name)!
+    try {
+      values[field] = box.open(name, ciphertext)
+    }
+    catch {
+      unreadable.push(field)
+    }
+  }
+  return { values, unreadable }
+}
+
 /** Whether orders paid this way are no real ones. */
 export const isTestDriver = (driver: DriverDefinition, settings: Record<string, unknown>, runtime: DriverRuntime): boolean =>
   driver.testOnly || driver.isTest?.(settings, runtime) || false
@@ -48,7 +69,7 @@ export function describeDriver(driver: DriverDefinition) {
 
 /**
  * A configured driver, ready to use, with its secrets decrypted. Null when it is unknown, disabled or
- * not fully configured. A driver that is `alwaysOn` needs no row. Drivers for trying things out are
+ * not fully configured, which includes a secret that cannot be read any more. A driver that is `alwaysOn` needs no row. Drivers for trying things out are
  * refused unless `runtime.testDrivers` is set, also when they were enabled earlier. `evenDisabled` is for finishing
  * what was started before somebody turned the driver off.
  */
@@ -64,13 +85,10 @@ export async function loadDriver<Kind extends DriverKind>(
     .where(and(eq(driverSettings.kind, kind), eq(driverSettings.driver, id)))
   if (!row?.enabled && !(row && options.evenDisabled) && !driver.alwaysOn) return null
 
-  const values: Record<string, unknown> = { ...row?.settings }
-  const names = new Map(secretFieldNames(driver).map(field => [secretName(driver, field), field]))
-  if (names.size) {
-    const rows = await db.select().from(secrets).where(inArray(secrets.name, [...names.keys()]))
-    for (const { name, ciphertext } of rows) values[names.get(name)!] = options.secretBox.open(name, ciphertext)
-  }
-  const parsed = driver.settings.safeParse(values)
+  const { values, unreadable } = await readSecrets(db, driver, options.secretBox)
+  // Also when the field is optional: without it the driver would quietly do something else.
+  if (unreadable.length) return null
+  const parsed = driver.settings.safeParse({ ...row?.settings, ...values })
   if (!parsed.success) return null
   if (!options.runtime.testDrivers && isTestDriver(driver, parsed.data, options.runtime)) return null
   return driver.create(parsed.data, options.runtime) as DriverKinds[Kind]['driver']

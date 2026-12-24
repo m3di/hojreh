@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { OperationOutput } from '~~/server/operations'
 import type { Serialized } from '~/composables/useOperation'
+import { weightiestAnswer } from '~/forms/order'
 
 /** What happened to an order, the newest first, with a place to write notes. */
 type Order = Serialized<OperationOutput<'orders.get'>>
@@ -37,7 +38,7 @@ function detail({ data }: Order['timeline'][number]): string[] {
     ...typeof total === 'number' ? [rials(total)] : [],
     ...words('panel.option.attention', attention),
     ...words('panel.orders.resolve', resolution),
-    ...answers?.length ? words('panel.orders.answer', answers.at(-1)) : [],
+    ...words('panel.orders.answer', weightiestAnswer(answers ?? []) ?? undefined),
   ]
 }
 const mayRead = computed(() => can('customers.read'))

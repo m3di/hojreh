@@ -110,6 +110,23 @@ describe('driver settings', () => {
     await expect(configure({ enabled: true })).rejects.toMatchObject({ details: { issues: [{ path: 'apiKey' }] } })
   })
 
+  it('counts a secret that was stored with another key as missing, and keeps it', async () => {
+    await configure({ enabled: true, patch: { apiKey: KEY } })
+    const name = 'driver/payment/gateway/apiKey'
+    const [before] = await database.db.select().from(secrets)
+    const ciphertext = createSecretBox(Buffer.alloc(32, 99)).seal(name, KEY)
+    await database.db.update(secrets).set({ ciphertext })
+    expect(await load()).toBeNull()
+    expect((await database.run(listDrivers, {}, OWNER)).find(item => item.id === 'gateway')).toMatchObject({ secretsSet: [], secretsUnreadable: ['apiKey'] })
+    await configure({ enabled: false, patch: { sandbox: false } })
+    await expect(configure({ enabled: true })).rejects.toMatchObject({ details: { issues: [{ path: 'apiKey' }] } })
+    expect(await database.db.select({ ciphertext: secrets.ciphertext }).from(secrets)).toEqual([{ ciphertext }])
+    // The old key is back.
+    await database.db.update(secrets).set({ ciphertext: before!.ciphertext })
+    await configure({ enabled: true })
+    expect(await load()).not.toBeNull()
+  })
+
   it('refuses drivers and settings it does not know', async () => {
     await expect(configure({ id: 'nope' })).rejects.toMatchObject({ code: 'not_found' })
     await expect(configure({ patch: { other: 1 } })).rejects.toMatchObject({ code: 'invalid_input' })

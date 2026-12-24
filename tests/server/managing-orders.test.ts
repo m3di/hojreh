@@ -1,8 +1,11 @@
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { auditLog, orders } from '../../server/db/schema'
+import { auditLog, orders, staff } from '../../server/db/schema'
 import { registry } from '../../server/operations'
 import { VISITOR } from '../../server/operations/actor'
+import { createAccessToken } from '../../server/operations/mcp/connections'
+import { readConnection } from '../../server/auth/connections'
+import { getApproval, requestApproval } from '../../server/operations/mcp/approvals'
 import { offeredScopes } from '../../server/mcp/scopes'
 import { addOrderNote, cancelOrder, clearAttention, collectCash, confirmTransfer, deliverOrder, prepareOrder, recordRefund, shipOrder } from '../../server/operations/orders/manage'
 import { countWaitingOrders, findCustomerOrders, getOrder, getOrderCustomer, listOrders } from '../../server/operations/orders/read'
@@ -95,6 +98,40 @@ describe('a bank transfer', () => {
     await send(number, key, '123456')
     expect(await shop.run(cancelOrder, { order: number }, OWNER)).toMatchObject({ paymentState: 'void', attention: ['transfer-check'] })
     expect(await shop.run(clearAttention, { order: number, attention: 'transfer-check', resolution: 'nothing-was-paid' }, OWNER)).toMatchObject({ attention: [] })
+  })
+
+  it('that somebody looked for in vain is cancelled in one step', async () => {
+    const { cup, number, key } = await placed('manual-transfer')
+    await expect(shop.run(cancelOrder, { order: number, nothingArrived: true }, OWNER)).rejects.toMatchObject({ details: { reason: 'wrong_state' } })
+    await send(number, key, '123456')
+    await shop.later(number, 60 * 24 * 10)
+    await shop.work()
+    expect((await shop.order(number)).attention).toEqual(['transfer-check'])
+    expect(await shop.run(cancelOrder, { order: number, nothingArrived: true }, OWNER)).toMatchObject({ fulfilment: 'cancelled', attention: [] })
+    expect((await shop.order(number)).timeline.at(-1)).toMatchObject({ type: 'cancelled', data: { resolution: 'nothing-was-paid' } })
+    expect(await shop.stock(cup)).toEqual({ stock: 5, held: 0 })
+    // It came after all.
+    expect(await shop.run(confirmTransfer, { order: number }, OWNER)).toMatchObject({ attention: ['refund-due'] })
+  })
+
+  it('and a cancellation without restocking say to whoever approves them what matters', async () => {
+    const { cup, number, key } = await placed('manual-transfer')
+    await send(number, key, '123456')
+    const [person] = await shop.db.insert(staff).values({ name: 'Sam', email: 'sam@example.com', role: 'owner', passwordHash: 'x' }).returning()
+    const sam = { type: 'staff', staffId: person!.id, name: 'Sam', role: 'owner' } as const
+    const { token } = await shop.run(createAccessToken, { name: 'x', scopes: ['orders.read', 'orders.write'] }, sam)
+    const agent = (await readConnection(shop.db, token, 'https://shop.example/mcp'))!
+    const ask = async (operation: string, input: object) => {
+      const { reference } = await shop.run(requestApproval, { operation, input }, agent)
+      const found = await shop.run(getApproval, { reference }, sam)
+      return 'changes' in found ? found : null
+    }
+    expect((await ask('orders.confirm-transfer', { order: number }))!.notes).toEqual(['own-bank-app'])
+    await shop.run(confirmTransfer, { order: number }, OWNER)
+    expect((await ask('orders.cancel', { order: number }))!.notes).toEqual([])
+    const lost = await ask('orders.cancel', { order: number, restock: false })
+    expect(lost!.notes).toEqual(['goods-not-returned'])
+    expect(lost!.changes[0]!.after).toMatchObject({ stock: 'lost', returned: [], notReturned: [{ variant: cup, quantity: 2 }] })
   })
 
   it('counts working days by the shop\'s calendar', () => {

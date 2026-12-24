@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import type { PaymentFlow } from '../../../shared/orders'
 import type { Translated } from '../../../shared/translated'
-import { drivers, isTestDriver, loadDriver } from '../../drivers/registry'
+import { drivers, isTestDriver, loadDriver, readSecrets } from '../../drivers/registry'
 import type { DriverDefinition, PaymentDriver } from '../../drivers/types'
 import { driverSettings } from '../../db/schema'
 import { getDriverRuntime, getSecretBox } from '../../runtime'
@@ -33,6 +33,15 @@ export async function paymentMethods(ctx: ReviewContext, total: number): Promise
     const driver = kind === 'payment' ? await load(ctx, id) : null
     if (!driver || total > (driver.maxAmount ?? Infinity)) continue
     found.push({ id, name: name as Required<Translated>, flow: driver.flow ?? 'online', test: await isTestMethod(ctx, definition), driver })
+  }
+  return found
+}
+
+/** Ways to pay whose secrets were stored with another key. Their open payments cannot be asked about until these are entered again. */
+export async function unreadableMethods(ctx: ReviewContext): Promise<Pick<PaymentMethod, 'id' | 'name'>[]> {
+  const found = []
+  for (const driver of drivers.filter(({ kind }) => kind === 'payment')) {
+    if ((await readSecrets(ctx.db, driver, getSecretBox())).unreadable.length) found.push({ id: driver.id, name: driver.name as Required<Translated> })
   }
   return found
 }

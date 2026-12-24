@@ -1,7 +1,7 @@
-import { and, eq, inArray, like } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { mergePatch } from '../../../shared/merge-patch'
-import { describeDriver, drivers, findDriver, isTestDriver, secretFieldNames, secretName } from '../../drivers/registry'
+import { describeDriver, drivers, findDriver, isTestDriver, readSecrets, secretFieldNames, secretName } from '../../drivers/registry'
 import { driverSettings, secrets } from '../../db/schema'
 import { getDriverRuntime, getSecretBox } from '../../runtime'
 import { defineOperation } from '../define'
@@ -18,9 +18,8 @@ export const listDrivers = defineOperation({
   risk: 'direct',
   async run(ctx) {
     const rows = await ctx.db.select().from(driverSettings)
-    const stored = await ctx.db.select({ name: secrets.name }).from(secrets).where(like(secrets.name, 'driver/%'))
-    const storedNames = new Set(stored.map(row => row.name))
-    return drivers.map((driver) => {
+    return Promise.all(drivers.map(async (driver) => {
+      const { values, unreadable } = await readSecrets(ctx.db, driver, getSecretBox())
       const row = rows.find(item => item.kind === driver.kind && item.driver === driver.id)
       return {
         ...describeDriver(driver),
@@ -28,9 +27,11 @@ export const listDrivers = defineOperation({
         /** Orders paid this way with these settings are no real ones. */
         test: isTestDriver(driver, row?.settings ?? {}, getDriverRuntime()),
         settings: row?.settings ?? {},
-        secretsSet: secretFieldNames(driver).filter(field => storedNames.has(secretName(driver, field))),
+        secretsSet: Object.keys(values),
+        /** Stored with another HOJREH_SECRET_KEY, so they have to be entered again. */
+        secretsUnreadable: unreadable,
       }
-    })
+    }))
   },
 })
 
@@ -61,17 +62,16 @@ export const configureDriver = defineOperation({
     const [current] = await ctx.db.select().from(driverSettings).where(where).for('update')
     if (!current) throw new Error('driver settings row vanished')
 
-    const names = secretFields.map(field => secretName(driver, field))
-    const stored = names.length
-      ? await ctx.db.select({ name: secrets.name }).from(secrets).where(inArray(secrets.name, names))
-      : []
-    const isStored = (field: string) => stored.some(row => row.name === secretName(driver, field))
+    const { values: stored, unreadable } = await readSecrets(ctx.db, driver, getSecretBox())
+    const isStored = (field: string) => field in stored
 
     const merged = mergePatch(current.settings, patch) as Record<string, unknown>
     // One that is switched off may lose a key that it needs: otherwise a stored key could never be taken away.
     const isRemoved = (field: string) => secretFields.includes(field) && patch[field] === null && !(enabled ?? current.enabled)
     const problems = driver.settings.safeParse(merged).error?.issues
       .filter(issue => !isRemoved(String(issue.path[0])))
+      // Nor may one that cannot be read keep the owner from switching off, or from changing something else meanwhile.
+      .filter(issue => (enabled ?? current.enabled) || !unreadable.includes(String(issue.path[0])) || String(issue.path[0]) in patch)
       // A stored secret is not in `merged`, and must not be reported as missing.
       .filter(issue => !(typeof issue.path[0] === 'string' && !(issue.path[0] in patch) && isStored(issue.path[0]))) ?? []
     if (problems.length) {

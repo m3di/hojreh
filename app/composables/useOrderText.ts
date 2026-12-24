@@ -12,6 +12,8 @@ export function useOrderText() {
     if (row.paymentState === 'pending') {
       return row.transferSent ? { text: t('panel.orders.state.check'), tone: 'badge-brand' } : { text: t('panel.option.paymentState.pending'), tone: '' }
     }
+    // Nothing is to be packed or sent any more.
+    if (row.paymentState === 'refunded' && row.fulfilment !== 'delivered') return { text: t('panel.option.paymentState.refunded'), tone: '' }
     return { text: t(`panel.option.fulfilment.${row.fulfilment}`), tone: row.fulfilment === 'delivered' ? 'badge-good' : row.fulfilment === 'shipped' ? '' : 'badge-brand' }
   }
 

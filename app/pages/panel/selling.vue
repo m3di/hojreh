@@ -21,7 +21,7 @@ const { data, error, refresh } = await useAsyncData('panel-selling', async () =>
 const check = ref(data.value?.check ?? null)
 const version = ({ doc, revision }: { doc: Selling, revision: number }) => ({ doc: toSellingForm(doc), revision })
 const EMPTY: SellingForm = {
-  ordering: { open: true, message: {} }, limits: { minimum: 0, perItem: 10, openPerPhone: 3, unpaidPerAddress: 10 },
+  ordering: { open: true, message: {} }, limits: { minimum: 0, perItem: 10, openPerPhone: 3, unpaidPerAddress: 30 },
   hold: { onlineMinutes: 30, transferHours: 24, checkDays: 3 }, workingDays: [], delivery: [],
 }
 const { form, dirty, busy, problem, problems, clash, submit, discard } = useEditor<SellingForm>({

@@ -29,9 +29,9 @@ export function paymentContract(make: { pays: () => PaymentDriver, declines: () 
   it('does not accept a different amount, a declined payment or an unknown reference', async () => {
     const driver = make.pays()
     const { reference } = await driver.start(request)
-    // It may also throw: whoever started a payment with this amount has reason to doubt the answer.
+    // It may also throw, or call it unclear: whoever started a payment with this amount has reason to doubt the answer.
     const statusOf = (payment: Parameters<PaymentDriver['verify']>[0]) => driver.verify(payment).then(result => result.status, () => 'unknown')
-    expect(['failed', 'unknown']).toContain(await statusOf({ reference, amount: { ...amount, amount: 1 } }))
+    expect(['failed', 'unclear', 'unknown']).toContain(await statusOf({ reference, amount: { ...amount, amount: 1 } }))
     expect(['failed', 'unknown']).toContain(await statusOf({ reference: 'made-up', amount }))
 
     const declining = make.declines()

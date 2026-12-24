@@ -21,6 +21,8 @@ const all = readForm(props.driver.settingsSchema as JsonSchema)
 const secretFields = all.fields.filter(field => props.driver.secretFields.includes(field.key))
 const form = { ...all, fields: all.fields.filter(field => !props.driver.secretFields.includes(field.key)) }
 const stored = ref(props.driver.secretsSet)
+/** Stored with another key of the server, and not entered again yet. */
+const lost = ref(props.driver.secretsUnreadable)
 const noSecrets = () => Object.fromEntries(secretFields.map(field => [field.key, '']))
 const scope = `driver.${props.driver.kind}.${props.driver.id}`
 /** What the owner has to know or fetch before this works, for the services somebody wrote it for. */
@@ -57,6 +59,7 @@ const { form: doc, original, dirty, busy, problem, problems, submit, discard } =
       kind, id, ...props.driver.alwaysOn ? {} : { enabled: value.enabled }, patch: { ...patch.settings as object, ...secrets },
     } as OperationInput<'drivers.configure'>)
     stored.value = [...new Set([...stored.value, ...Object.keys(secrets)])].filter(key => secrets[key] !== null)
+    lost.value = lost.value.filter(key => !(key in secrets))
     done('panel.drivers.saved', { name: pick(props.driver.name) })
     isTest.value = saved.test
     emit('saved')
@@ -67,7 +70,7 @@ const { form: doc, original, dirty, busy, problem, problems, submit, discard } =
 /** Switched on for testing just now: by itself, or because it became a test. */
 const startsTest = () => doc.value.enabled
   && ((props.driver.testOnly && !original.value.enabled) || (doc.value.settings.sandbox === true && !(original.value.enabled && original.value.settings.sandbox === true)))
-const showsSettings = computed(() => props.driver.alwaysOn || doc.value.enabled || stored.value.length > 0 || Object.keys(props.driver.settings).length > 0)
+const showsSettings = computed(() => props.driver.alwaysOn || doc.value.enabled || stored.value.length > 0 || lost.value.length > 0 || Object.keys(props.driver.settings).length > 0)
 
 async function save() {
   if (startsTest() && !await confirm({
@@ -135,7 +138,7 @@ async function save() {
       :key="field.key"
       v-slot="{ field: bind }"
       :label="text.label(field, scope)"
-      :hint="t(doc.secrets[field.key] === null ? 'panel.drivers.secret.removed' : stored.includes(field.key) ? 'panel.drivers.secret.stored' : 'panel.drivers.secret.empty')"
+      :hint="t(doc.secrets[field.key] === null ? 'panel.drivers.secret.removed' : stored.includes(field.key) ? 'panel.drivers.secret.stored' : lost.includes(field.key) ? 'panel.drivers.secret.lost' : 'panel.drivers.secret.empty')"
       :problem="problems[`secrets.${field.key}`]"
     >
       <input

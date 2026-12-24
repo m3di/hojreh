@@ -14,11 +14,11 @@ const can = useCan()
 useHead({ title: () => t('panel.orders.title') })
 
 const WAITING = ['attention', 'transfer', 'sending'] as const
-const TABS = [...WAITING, 'all'] as const
+const TABS = [...WAITING, 'open', 'all'] as const
 type Tab = typeof TABS[number]
 type Row = Serialized<OperationOutput<'orders.list'>>['orders'][number]
 const wanted = computed(() => TABS.find(tab => tab === route.query.show))
-const read = (tab: Tab, before?: string) => operation('orders.list', { waiting: WAITING.find(name => name === tab), before, limit: 30 })
+const read = (tab: Tab, before?: string) => operation('orders.list', { waiting: tab === 'all' ? undefined : tab, before, limit: 30 })
 
 const { data, error, refresh } = await useAsyncData('panel-orders', async () => {
   const counts = await operation('orders.count-waiting', {})
@@ -27,6 +27,8 @@ const { data, error, refresh } = await useAsyncData('panel-orders', async () => 
   return { counts, tab, page: await read(tab) }
 }, { watch: [wanted], deep: false })
 
+/** What is still open at the bank asks for nothing, so its tab is only there when there is any. */
+const tabs = computed(() => TABS.filter(tab => tab !== 'open' || data.value?.tab === tab || data.value?.counts.open))
 const menu = useWaitingOrders()
 onMounted(() => watchEffect(() => { if (data.value) menu.value = data.value.counts }))
 
@@ -155,7 +157,7 @@ function stopSearch() {
           :aria-label="t('panel.orders.tabs')"
         >
           <NuxtLink
-            v-for="tab in TABS"
+            v-for="tab in tabs"
             :key="tab"
             :to="{ query: { show: tab } }"
             replace
@@ -165,7 +167,7 @@ function stopSearch() {
             <span
               v-if="tab !== 'all' && data.counts[tab]"
               class="badge"
-              :class="tab === 'attention' ? 'badge-bad' : 'badge-brand'"
+              :class="{ 'badge-bad': tab === 'attention', 'badge-brand': tab === 'transfer' || tab === 'sending' }"
             >{{ number(data.counts[tab]) }}</span>
           </NuxtLink>
         </nav>

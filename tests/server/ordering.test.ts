@@ -11,7 +11,7 @@ import { createDiscount, discountAmount, getDiscount } from '../../server/operat
 import { cancelOrder } from '../../server/operations/orders/manage'
 import { findPlacedOrder, getCheckout } from '../../server/operations/orders/place'
 import { connectionOf } from '../../server/security/address'
-import { checkSelling, updateSelling } from '../../server/operations/selling'
+import { checkSelling, getSelling, updateSelling } from '../../server/operations/selling'
 import { parseReference } from '../../shared/references'
 import { OWNER } from '../support/database'
 import { CONTACT, testShop } from '../support/selling'
@@ -276,9 +276,14 @@ describe('orders that hold goods without being paid', () => {
 
   it('are limited for each internet address within a day, whatever became of them', async () => {
     const cup = await shop.product(50)
-    const place = async (source: string) => shop.place(await shop.basket([cup]), { source })
+    const place = async (source: string, payment = 'zarinpal') => shop.place(await shop.basket([cup]), { source, payment })
+    expect((await shop.run(getSelling, {}, OWNER)).doc.limits.unpaidPerAddress).toBe(30)
+    await shop.run(updateSelling, { patch: { limits: { unpaidPerAddress: 4 } } }, OWNER)
+    // Paid at the door, open or cancelled: these say nothing about the address.
+    const atTheDoor = await Promise.all(Array.from({ length: 5 }, () => place('one', 'cash-on-delivery')))
+    await shop.run(cancelOrder, { order: atTheDoor[0]!.number }, OWNER)
     let last = ''
-    for (let count = 0; count < 10; count++) last = (await place('one')).number
+    for (let count = 0; count < 4; count++) last = (await place('one')).number
     await expect(place('one')).rejects.toMatchObject({ details: { reason: 'too_many_from_here' } })
     await place('two')
     await shop.later(last, 25 * 60)

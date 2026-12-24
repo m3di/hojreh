@@ -47,6 +47,12 @@ const print = () => window.print()
         <strong><bdi>{{ pick(shop.settings.name) }}</bdi></strong>
         <span><bdi>{{ number }}</bdi> · {{ date(data.order.placedAt) }}</span>
       </header>
+      <p
+        v-if="data.order.fulfilment === 'cancelled'"
+        class="cancelled"
+      >
+        <strong>{{ t('panel.orders.slip.cancelled') }}</strong> {{ t('panel.orders.slip.cancelled.text') }}
+      </p>
       <section class="receiver">
         <span>{{ t('panel.orders.slip.to') }}</span>
         <strong><bdi>{{ data.customer.name }}</bdi></strong>
@@ -109,6 +115,8 @@ const print = () => window.print()
 }
 .slip header, footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1rem; }
 .slip header { padding-block-end: 0.75rem; border-block-end: 2px solid; }
+.cancelled { margin: 0; padding: 0.75rem 1rem; border: 4px double; font-size: 1.25rem; }
+.cancelled strong { display: block; font-size: 1.75rem; }
 .receiver { display: grid; gap: 0.25rem; font-size: 1.125rem; }
 table { inline-size: 100%; border-collapse: collapse; }
 th, td { padding: 0.5rem 0.25rem; border-block-end: 1px solid; text-align: start; vertical-align: top; }

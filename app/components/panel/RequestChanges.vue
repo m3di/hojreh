@@ -8,6 +8,7 @@ interface Request {
   changeCount: number
   summary: { name: string, value: string | number, kind?: 'money' | 'percent' }[]
   titles: Record<string, Translated>
+  notes: string[]
 }
 const props = defineProps<{ request: Request }>()
 
@@ -35,6 +36,10 @@ const factName = (name: string) => {
   const key = `panel.approvals.fact.${name}`
   return hasMessage(key) ? t(key) : name
 }
+const noteText = (name: string) => {
+  const key = `panel.approvals.note.${name}`
+  return hasMessage(key) ? t(key) : name
+}
 function factValue({ value, kind }: Request['summary'][number]): string {
   if (typeof value !== 'number') return value
   if (kind === 'money') return money({ amount: value, currency: 'IRR' })
@@ -45,6 +50,13 @@ function factValue({ value, kind }: Request['summary'][number]): string {
 
 <template>
   <div>
+    <p
+      v-for="note in request.notes"
+      :key="note"
+      class="note note-warning"
+    >
+      {{ noteText(note) }}
+    </p>
     <dl
       v-if="request.summary.length"
       class="summary"
@@ -102,6 +114,7 @@ function factValue({ value, kind }: Request['summary'][number]): string {
 </template>
 
 <style scoped>
+.note { margin-block: 0 var(--space); }
 .summary { display: flex; flex-wrap: wrap; gap: 0.5rem calc(var(--space) * 2); margin-block: 0 var(--space); padding: var(--space); border-radius: var(--radius); background: var(--color-surface-sunken); }
 .summary dt { color: var(--color-text-muted); font-size: 0.875rem; }
 .summary dd { margin: 0; font-weight: 600; }
