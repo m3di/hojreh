@@ -1,9 +1,24 @@
 @import './fonts.css';
 
-/* Colors, fonts, radius, spacing and shadows come from the theme: shared/theme/css.ts. */
+/* Colors, fonts, radius, spacing, shadows and buttons come from the theme: shared/theme/css.ts. */
 *, ::before, ::after { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
+html:has(dialog[open]) { overflow: hidden; }
+
+/* `translateX(calc(var(--inline) * 1rem))` moves towards the end of a line in either direction. */
+:root {
+  --inline: 1;
+  /* The page's own colors, for whatever stands on a plain surface inside a colored band. */
+  --ink: var(--color-text);
+  --ink-muted: var(--color-text-muted);
+  --ink-primary: var(--color-primary-text);
+  --ink-sale: var(--color-sale-text);
+  --ink-focus: var(--color-focus);
+  --ink-border: var(--color-border-control);
+  --section-gap: clamp(calc(var(--space) * 2.5), 6vw, calc(var(--space) * 5));
+}
+:root[dir='rtl'] { --inline: -1; }
 
 body {
   margin: 0;
@@ -13,26 +28,55 @@ body {
   line-height: 1.7;
 }
 
-h1, h2, h3 { font-family: var(--font-heading); line-height: 1.3; margin-block: 0 0.5em; }
+h1, h2, h3 { font-family: var(--font-heading); font-weight: var(--heading-weight); line-height: 1.3; margin-block: 0 0.5em; text-wrap: balance; }
+h1 { font-size: calc(clamp(1.6rem, 1.2rem + 1.8vw, 2.4rem) * var(--heading-scale)); }
+h2 { font-size: calc(clamp(1.25rem, 1.1rem + 0.8vw, 1.7rem) * var(--heading-scale)); }
+h3 { font-size: 1rem; }
 p { margin-block: 0 1em; }
-a { color: var(--color-primary-text); }
+a { color: var(--color-primary-text); text-underline-offset: 0.3em; }
 img, video { max-inline-size: 100%; block-size: auto; }
 
 button, input, select, textarea { font: inherit; color: inherit; }
+a, button, label, summary, select { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 
 :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
 .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
   min-block-size: 44px;
   padding-inline: calc(var(--space) * 1.25);
-  border: 1px solid var(--color-primary);
-  border-radius: var(--radius);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+  border: 1px solid var(--button-border);
+  border-radius: var(--button-radius);
+  background: var(--button-fill);
+  color: var(--button-label);
+  text-decoration: none;
   cursor: pointer;
+  transition: transform 150ms;
 }
+.button:active:not(:disabled) { transform: scale(0.96); }
 .button:disabled { opacity: 0.6; cursor: default; }
 .button-quiet { border-color: var(--color-border-control); background: transparent; color: var(--color-text); }
+
+.icon-button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--button-radius);
+  background: transparent;
+  color: var(--color-text);
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 150ms;
+}
+.icon-button:active { transform: scale(0.9); }
 
 .field { display: grid; gap: 0.25rem; margin-block-end: var(--space); }
 .field input, .field select {
@@ -43,9 +87,107 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: var(--color-surface-raised);
 }
 
+.wrap { inline-size: min(75rem, 100% - 2 * clamp(1rem, 3vw, 2rem)); margin-inline: auto; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.plain-list { margin: 0; padding: 0; list-style: none; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-block-size: 44px;
+  padding-inline: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--button-radius);
+  background: var(--color-surface-raised);
+  color: var(--ink);
+  font-size: 0.925rem;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 150ms;
+}
+.chip:active { transform: scale(0.96); }
+.chip[aria-current] { border-color: var(--ink); font-weight: 700; }
+
+/* The bar at the bottom of a phone must not cover the end of the page. */
+@media (max-width: 47.99rem) {
+  .shop[data-tabs='true'] { padding-block-end: calc(56px + env(safe-area-inset-bottom)); }
+}
+
+/* One line that is swiped sideways. */
+.scroller {
+  display: flex;
+  gap: var(--space);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-control) transparent;
+}
+.scroller > * { flex: none; scroll-snap-align: start; }
+
+/*
+ * Colored bands: `data-tone` on an element, with one of TONES in shared/theme/parts.ts. Everything inside gets
+ * text, links and buttons that are readable on it. The pairs are checked when the palette is made.
+ */
+[data-tone] { background: var(--tone-fill); color: var(--color-text); }
+[data-tone='plain'] { background: none; }
+[data-tone='sunken'] { --tone-fill: var(--color-surface-sunken); }
+[data-tone='sunken'], [data-tone='plain'] {
+  --color-text: var(--ink);
+  --color-text-muted: var(--ink-muted);
+  --color-primary-text: var(--ink-primary);
+  --color-sale-text: var(--ink-sale);
+  --color-focus: var(--ink-focus);
+  --color-border-control: var(--ink-border);
+}
+[data-tone='primary-soft'] { --tone-fill: var(--color-primary-soft); --tone-text: var(--color-on-primary-soft); }
+[data-tone='accent-soft'] { --tone-fill: var(--color-accent-soft); --tone-text: var(--color-on-accent-soft); }
+[data-tone='primary'] { --tone-fill: var(--color-primary); --tone-text: var(--color-on-primary); }
+[data-tone='accent'] { --tone-fill: var(--color-accent); --tone-text: var(--color-on-accent); }
+[data-tone='night'] { --tone-fill: var(--color-night); --tone-text: var(--color-on-night); }
+[data-tone]:not([data-tone='plain'], [data-tone='sunken']) {
+  --color-text: var(--tone-text);
+  --color-text-muted: var(--tone-text);
+  --color-primary-text: var(--tone-text);
+  --color-sale-text: var(--tone-text);
+  --color-focus: var(--tone-text);
+  --color-border-control: var(--tone-text);
+}
+[data-buttons='solid'] [data-tone='primary'], [data-buttons='solid'] [data-tone='accent'] {
+  --button-fill: var(--tone-text);
+  --button-label: var(--tone-fill);
+  --button-border: var(--tone-text);
+}
+[data-buttons='solid'] [data-tone='night'] {
+  --button-fill: var(--color-night-button);
+  --button-label: var(--color-on-night-button);
+  --button-border: var(--color-night-button);
+}
+[data-buttons='outline'] [data-tone]:not([data-tone='plain'], [data-tone='sunken']) {
+  --button-label: var(--tone-text);
+  --button-border: var(--tone-text);
+}
+
+/* A band from edge to edge. Its lower edge can be a row of half circles, for which the space below has room. */
+.band { position: relative; padding-block: calc(var(--space) * 2.5); }
+[data-edge='scallop'] .band:not([data-tone='plain'])::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: calc(100% - 1px);
+  block-size: 22px;
+  background: radial-gradient(circle at 50% 0, var(--tone-fill) 21.5px, transparent 22px) 50% 0 / 44px 22px repeat-x;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; }
+::view-transition-group(product-photo) { animation-duration: 240ms; }
 
 .visually-hidden {
   position: absolute;
@@ -55,3 +197,5 @@ button, input, select, textarea { font: inherit; color: inherit; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.skip-link:not(:focus) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.skip-link:focus { display: block; padding: 0.75rem 1rem; }

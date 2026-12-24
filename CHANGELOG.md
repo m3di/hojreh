@@ -13,3 +13,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 - Media: uploads and imports from an address, with responsive images free of hidden data
 - MCP endpoint with OAuth and personal tokens, approvals, connections and activity in the panel, theme previews,
   tools for the header and single sections, a guided setup prompt, and friction reports
+- Storefront: homepage sections, product lists with filters, category, product and search pages, a category menu,
+  every header combination, four ready-made looks, pages of the shop's own, links in the header and footer, and addresses, structured data and sitemaps for search engines

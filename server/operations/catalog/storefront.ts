@@ -2,7 +2,7 @@ import { asc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { LANGUAGE_CODES } from '../../../shared/languages'
 import type { Language } from '../../../shared/languages'
-import { referenceField, toReference } from '../../../shared/references'
+import { parseReference, referenceField, toReference } from '../../../shared/references'
 import { settingsDocument } from '../../../shared/settings'
 import { pickTranslation } from '../../../shared/translated'
 import type { Translated } from '../../../shared/translated'
@@ -18,17 +18,18 @@ import {
   bestAvailability, cardsById, filterFields, listProductCards, loadFacets, money, offeredOptions, priceRange, publicVariants,
   scopeFromSearch, slugIn, slugsIn,
 } from './listing'
-import type { ProductList, Reader } from './listing'
+import type { ProductCard, ProductList, Reader } from './listing'
 import { findSlug } from './slugs'
 import { availabilityOf } from './stock'
 import { loadTree, pathTo, withDescendants } from './tree'
-import type { CategoryNode } from './tree'
+import type { CategoryNode, CategoryTree } from './tree'
 
 const languageField = z.enum(LANGUAGE_CODES).describe('Language of the page')
 
-/** Refuses a language that the shop has turned off, as its pages do not exist. */
-async function readerFor(ctx: OperationContext, language: Language): Promise<Reader> {
+/** Refuses a language that the shop has turned off, as its pages do not exist. Without one it is the default. */
+export async function readerFor(ctx: OperationContext, wanted?: Language): Promise<Reader> {
   const { doc: { languages } } = await readDocumentRow(ctx, settings, settingsDocument)
+  const language = wanted ?? languages.default
   if (!languages.enabled.includes(language)) throw new OperationError('not_found', 'The shop is not available in this language.')
   return { language, fallback: languages.default, enabled: languages.enabled }
 }
@@ -75,6 +76,36 @@ export const getPublicCategories = defineOperation({
     const images = await loadMedia(ctx, shown.flatMap(withDescendants).map(node => node.row.imageId))
     const pictures = publicMedia(images, language, reader.fallback)
     return { categories: shown.map(node => publicCategory(node, reader, pictures)) }
+  },
+})
+
+export interface MenuItem {
+  ref: string
+  name: string
+  slug: string
+  /** Address of a small picture. */
+  thumb: string | null
+  children: MenuItem[]
+}
+
+/** Loaded with every page, so it holds only what a menu shows. */
+export const getMenu = defineOperation({
+  name: 'storefront.get-menu',
+  description: 'Names and addresses of the visible categories, for the header, the menu and the footer.',
+  kind: 'read',
+  input: z.strictObject({ language: languageField }),
+  permission: 'public',
+  risk: 'direct',
+  async run(ctx, { language }) {
+    const reader = await readerFor(ctx, language)
+    const roots = (await loadTree(ctx)).roots.filter(node => node.shown)
+    const pictures = publicMedia(await loadMedia(ctx, roots.map(node => node.row.imageId)), language, reader.fallback)
+    const item = (node: CategoryNode): MenuItem => ({
+      ...crumb(reader)(node),
+      thumb: node.parent ? null : pictures.image(node.row.imageId)?.sources[0]?.url ?? null,
+      children: node.children.filter(child => child.shown).map(item),
+    })
+    return { categories: roots.map(item) }
   },
 })
 
@@ -153,6 +184,66 @@ export const listPublicProducts = defineOperation({
   },
 })
 
+/** Everything a visitor may know about a product. The caller has checked that it is active. */
+export async function productDetails(ctx: OperationContext, reader: Reader, row: typeof products.$inferSelect, tree: CategoryTree) {
+  const own = (await publicVariants(ctx, [row.id])).get(row.id) ?? []
+  const items = await ctx.db.select({ id: productMedia.mediaId }).from(productMedia)
+    .where(eq(productMedia.productId, row.id)).orderBy(asc(productMedia.position))
+  const links = await ctx.db.select({ id: productCategories.categoryId }).from(productCategories)
+    .where(eq(productCategories.productId, row.id)).orderBy(asc(productCategories.position))
+  const nodes = links.map(link => tree.get(link.id)).filter(node => node?.shown) as CategoryNode[]
+  const pictures = publicMedia(
+    await loadMedia(ctx, [...items.map(item => item.id), ...own.map(variant => variant.imageId)]), reader.language, reader.fallback)
+  const text = texts(reader)
+  return {
+    ref: toReference('P', row.id),
+    title: text(row.title),
+    shortText: text(row.shortText),
+    description: text(row.description),
+    slug: slugIn(row.slug, reader),
+    slugs: slugsIn(row.slug, reader),
+    seo: { title: text(row.seoTitle) || text(row.title), description: text(row.seoDescription) || text(row.shortText) },
+    /** Null when no variant is on sale. The page stays, but lists leave the product out. */
+    price: priceRange(own.map(variant => variant.price)),
+    availability: bestAvailability(own),
+    media: items.flatMap(item => pictures.item(item.id) ?? []),
+    options: offeredOptions(row.options, own).map(option => ({
+      key: option.key,
+      name: text(option.name),
+      values: option.values.map(value => ({ key: value.key, label: text(value.label), swatch: value.swatch ?? null })),
+    })),
+    variants: own.map(variant => ({
+      ref: toReference('V', variant.id),
+      sku: variant.sku,
+      options: variant.options,
+      price: money(variant.price),
+      compareAtPrice: variant.compareAtPrice === null ? null : money(variant.compareAtPrice),
+      availability: availabilityOf(variant.sellable),
+      image: pictures.image(variant.imageId),
+    })),
+    specifications: row.specifications.map(item => ({ label: text(item.label), value: text(item.value) })),
+    /** From the top down to the main category, for breadcrumbs. Empty when it is in no visible one. */
+    path: nodes[0] ? pathTo(nodes[0]).map(crumb(reader)) : [],
+    categories: nodes.map(crumb(reader)),
+  }
+}
+
+const RELATED = 8
+
+/** Others of the same category, filled up with those of the categories above it. The newest come first. */
+async function relatedProducts(ctx: OperationContext, reader: Reader, details: Awaited<ReturnType<typeof productDetails>>, tree: CategoryTree) {
+  const found = new Map<string, ProductCard>()
+  for (const { ref } of details.path.toReversed()) {
+    if (found.size >= RELATED) break
+    const node = tree.get(parseReference('C', ref)!)
+    if (!node) continue
+    const categoryIds = withDescendants(node).filter(item => item.shown).map(item => item.row.id)
+    const list = await listProductCards(ctx, { categoryIds }, { available: false, options: {}, limit: RELATED + 1 }, reader)
+    for (const card of list.products) if (card.ref !== details.ref) found.set(card.ref, card)
+  }
+  return [...found.values()].slice(0, RELATED)
+}
+
 export const getPublicProduct = defineOperation({
   name: 'storefront.get-product',
   description: 'A product page by its address or reference. An old address gives the one to redirect to.',
@@ -169,53 +260,12 @@ export const getPublicProduct = defineOperation({
     const current = slugIn(row.slug, reader)
     if (slug && current !== slug.written) return { type: 'redirect' as const, slug: current }
 
-    const own = (await publicVariants(ctx, [row.id])).get(row.id) ?? []
-    const items = await ctx.db.select({ id: productMedia.mediaId }).from(productMedia)
-      .where(eq(productMedia.productId, row.id)).orderBy(asc(productMedia.position))
-    const links = await ctx.db.select({ id: productCategories.categoryId }).from(productCategories)
-      .where(eq(productCategories.productId, row.id)).orderBy(asc(productCategories.position))
     const tree = await loadTree(ctx)
-    const nodes = links.map(link => tree.get(link.id)).filter(node => node?.shown) as CategoryNode[]
-    const pictures = publicMedia(
-      await loadMedia(ctx, [...items.map(item => item.id), ...own.map(variant => variant.imageId)]), language, reader.fallback)
-    const text = texts(reader)
-    return {
-      type: 'product' as const,
-      product: {
-        ref: toReference('P', row.id),
-        title: text(row.title),
-        shortText: text(row.shortText),
-        description: text(row.description),
-        slug: current,
-        slugs: slugsIn(row.slug, reader),
-        seo: { title: text(row.seoTitle) || text(row.title), description: text(row.seoDescription) || text(row.shortText) },
-        /** Null when no variant is on sale. The page stays, but lists leave the product out. */
-        price: priceRange(own.map(variant => variant.price)),
-        availability: bestAvailability(own),
-        media: items.flatMap(item => pictures.item(item.id) ?? []),
-        options: offeredOptions(row.options, own).map(option => ({
-          key: option.key,
-          name: text(option.name),
-          values: option.values.map(value => ({ key: value.key, label: text(value.label), swatch: value.swatch ?? null })),
-        })),
-        variants: own.map(variant => ({
-          ref: toReference('V', variant.id),
-          sku: variant.sku,
-          options: variant.options,
-          price: money(variant.price),
-          compareAtPrice: variant.compareAtPrice === null ? null : money(variant.compareAtPrice),
-          availability: availabilityOf(variant.sellable),
-          image: pictures.image(variant.imageId),
-        })),
-        specifications: row.specifications.map(item => ({ label: text(item.label), value: text(item.value) })),
-        /** From the top down to the main category, for breadcrumbs. Empty when it is in no visible one. */
-        path: nodes[0] ? pathTo(nodes[0]).map(crumb(reader)) : [],
-        categories: nodes.map(crumb(reader)),
-      },
-    }
+    const details = await productDetails(ctx, reader, row, tree)
+    return { type: 'product' as const, product: details, related: await relatedProducts(ctx, reader, details, tree) }
   },
 })
 
 export const catalogStorefrontOperations = [
-  getPublicCategories, getPublicCategory, listPublicProducts, getPublicProduct,
+  getMenu, getPublicCategories, getPublicCategory, listPublicProducts, getPublicProduct,
 ] as const

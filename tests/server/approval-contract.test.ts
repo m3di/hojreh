@@ -27,6 +27,18 @@ const CASES: Record<string, (run: Run) => Promise<unknown>> = {
     await run('theme.set-header', { height: 'compact' })
     return { note: 'Winter' }
   },
+  'pages.publish': async (run) => {
+    const { ref } = await samplePage(run)
+    await run('pages.publish', { page: ref })
+    await run('pages.update', { page: ref, title: { en: 'Delivery' }, slug: { en: 'delivery' } })
+    return { page: ref }
+  },
+  'pages.unpublish': async (run) => {
+    const { ref } = await samplePage(run)
+    await run('pages.publish', { page: ref })
+    return { page: ref }
+  },
+  'pages.delete': async run => ({ page: (await samplePage(run)).ref }),
   'catalog.change-prices': async (run) => {
     const [{ ref }] = await sampleProducts(run)
     return { products: [ref], change: { type: 'percent', value: -12.5 }, roundTo: 1000, crossOutOldPrice: true }
@@ -51,6 +63,8 @@ const CASES: Record<string, (run: Run) => Promise<unknown>> = {
     return { media: toReference('M', row!.id) }
   },
 }
+
+const samplePage = (run: Run) => run('pages.create', { title: { en: 'Shipping' }, sections: [{ type: 'rich-text', settings: { body: { en: 'By post.' } } }] }) as Promise<{ ref: string }>
 
 type Product = { ref: string }
 /** The products of the demo shop, which is loaded once. */

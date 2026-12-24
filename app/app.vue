@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import latin from '~/assets/fonts/estedad-latin.woff2'
 import estedad from '~/assets/fonts/estedad.woff2'
 import mikhak from '~/assets/fonts/mikhak.woff2'
 
@@ -8,11 +9,16 @@ const shop = useShop()
 const route = useRoute()
 const { language, dir } = useLanguage()
 const { mode } = useDisplayMode()
-const bodyFont = computed(() => FONT_FILES[isPanelPath(route.path) ? 'estedad' : shop.value.style.fonts.body])
+/** The files that the first view needs: a font in the other script is loaded only if a text uses it. */
+const fonts = computed(() => {
+  const { body, heading } = isPanelPath(route.path) ? { body: 'estedad', heading: 'estedad' } as const : shop.value.style.fonts
+  const files = [body, heading].map(font => font === 'estedad' && language.value !== 'fa' ? latin : FONT_FILES[font])
+  return [...new Set(files)].filter(file => file !== null)
+})
 
 useHead({
   htmlAttrs: { 'lang': language, 'dir': dir, 'data-mode': mode },
-  link: () => bodyFont.value ? [{ rel: 'preload', href: bodyFont.value, as: 'font', type: 'font/woff2', crossorigin: '' }] : [],
+  link: () => fonts.value.map(href => ({ rel: 'preload' as const, href, as: 'font' as const, type: 'font/woff2' as const, crossorigin: '' as const })),
 })
 </script>
 

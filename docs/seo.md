@@ -8,8 +8,8 @@ continuing work easy.
 - Server-rendered pages within the [performance budgets](performance.md)
 - Localized URLs with `hreflang`
 - Structured data for products, variants, offers, real ratings and breadcrumbs
-- Sitemaps for pages, images and video; IndexNow for engines that support it
-- Permanent redirects when a slug changes
+- Sitemaps for pages, images and video at `/sitemap.xml`; later also IndexNow for engines that support it
+- Permanent redirects when a slug changes, which keep campaign tags in the address
 - Canonical and `noindex` rules, so filter combinations do not become duplicate pages
 - Out-of-stock products keep their page, with alternatives and an alert
 

@@ -1,1 +1,4 @@
-{}
+{
+  "shop.links": "Good to know",
+  "shop.preview.emptySection": "The section {reference} has nothing to show. Visitors do not see it."
+}

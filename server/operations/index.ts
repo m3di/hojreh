@@ -5,6 +5,7 @@ import { driverOperations } from './drivers'
 import { catalogOperations } from './catalog'
 import { mediaOperations } from './media'
 import { mcpOperations } from './mcp'
+import { contentOperations } from './content'
 import { ordersOperations } from './orders'
 import { paymentsOperations } from './payments'
 import { activateRegistry, createRegistry } from './registry'
@@ -17,6 +18,7 @@ import { themeOperations } from './theme'
 const all = [
   ...settingsOperations,
   ...themeOperations,
+  ...contentOperations,
   ...staffOperations,
   ...driverOperations,
   ...auditOperations,

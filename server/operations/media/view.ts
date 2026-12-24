@@ -117,6 +117,7 @@ export async function mediaUsage(ctx: ReviewContext, id: number): Promise<string
     union select 'theme/draft' from theme_draft where jsonb_path_exists(doc, ${path})
     union select 'theme/published' from (select doc from theme_versions order by version desc limit 1) live
       where jsonb_path_exists(doc, ${path})
+    union select 'T-' || id from pages where jsonb_path_exists(draft, ${path}) or jsonb_path_exists(published, ${path})
     union select 'settings' from settings where jsonb_path_exists(doc, ${path})
     order by 1 limit 50`)
   return rows.map(row => row.used_by)

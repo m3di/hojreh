@@ -7,10 +7,15 @@ import { mcpConnections, settings, staff, themeDraft, themePreviews } from '../.
 import { getConfig } from '../../runtime'
 import { hashToken, newToken } from '../../security/tokens'
 import { staffIdOf } from '../actor'
+import { slugInput } from '../catalog/inputs'
+import { readerFor } from '../catalog/storefront'
 import type { OperationContext } from '../define'
 import { defineOperation } from '../define'
 import { readDocumentRow } from '../document-row'
 import { OperationError } from '../errors'
+import { publicVariants } from '../storefront/links'
+import { readContentPage } from '../storefront/pages'
+import { resolveSections } from '../storefront/sections'
 
 const LIFE = 24 * 60 * 60 * 1000
 
@@ -57,7 +62,7 @@ async function checkPreview(ctx: OperationContext, token: string): Promise<void>
 }
 
 /*
- * The two reads below show unpublished work to whoever holds a link. They are not in the registry, so they
+ * The reads below show unpublished work to whoever holds a link. They are not in the registry, so they
  * cannot be called by name, and they check the link themselves.
  */
 
@@ -72,7 +77,7 @@ export const getPreviewShop = defineOperation({
     await checkPreview(ctx, token)
     const { doc } = await readDocumentRow(ctx, settings, settingsDocument)
     const { doc: theme } = await readDocumentRow(ctx, themeDraft, themeDocument)
-    return { settings: doc, themeVersion: 0, style: theme.style, variants: theme.variants, preview: true as boolean }
+    return { settings: doc, themeVersion: 0, style: theme.style, ...await publicVariants(ctx, theme.variants, doc.languages), preview: true as boolean }
   },
 })
 
@@ -80,12 +85,25 @@ export const getPreviewPage = defineOperation({
   name: 'theme.get-preview-page',
   description: 'Like storefront.get-page, with the draft.',
   kind: 'read',
-  input: z.strictObject({ token: z.string().max(200), page: z.enum(PAGE_IDS) }),
+  input: z.strictObject({ token: z.string().max(200), page: z.enum(PAGE_IDS), language: z.enum(LANGUAGE_CODES).optional() }),
   permission: 'public',
   risk: 'never',
-  async run(ctx, { token, page }) {
+  async run(ctx, { token, page, language }) {
     await checkPreview(ctx, token)
     const { doc: theme } = await readDocumentRow(ctx, themeDraft, themeDocument)
-    return { sections: theme.composition[page].sections.filter(section => !section.hidden) }
+    return { sections: await resolveSections(ctx, await readerFor(ctx, language), theme.composition[page].sections, { keepEmpty: true }) }
+  },
+})
+
+export const getPreviewContentPage = defineOperation({
+  name: 'theme.get-preview-content-page',
+  description: 'Like storefront.get-content-page, with the drafts of pages.',
+  kind: 'read',
+  input: z.strictObject({ token: z.string().max(200), language: z.enum(LANGUAGE_CODES), slug: slugInput }),
+  permission: 'public',
+  risk: 'never',
+  async run(ctx, { token, language, slug }) {
+    await checkPreview(ctx, token)
+    return readContentPage(ctx, await readerFor(ctx, language), slug, { draft: true })
   },
 })
