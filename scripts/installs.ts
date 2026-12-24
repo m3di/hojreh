@@ -2,7 +2,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -158,6 +158,8 @@ export async function installImage(secretKey: string, compose = resolve(import.m
       return docker(['run', '--rm', '--no-TTY', 'app', 'hojreh', ...args], files)
     },
     async remove() {
+      // The one that was only made to be refused is removed early, and again with the others at the end.
+      if (!existsSync(folder)) return
       docker(['down', '--volumes', '--remove-orphans'])
       rmSync(folder, { recursive: true, force: true })
     },
