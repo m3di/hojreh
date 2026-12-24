@@ -1,4 +1,5 @@
 import { defineNitroPlugin } from 'nitropack/runtime'
+import { isPanelAddress } from '../security/path'
 
 /**
  * Pages work before their scripts run, so fonts and the first photo go ahead of them. Without this, browsers fetch
@@ -6,7 +7,7 @@ import { defineNitroPlugin } from 'nitropack/runtime'
  */
 export default defineNitroPlugin((nitro) => {
   nitro.hooks.hook('render:html', (html, { event }) => {
-    if (/^\/panel(?:[/?]|$)/.test(event.path)) return
+    if (isPanelAddress(event.path)) return
     const later = (part: string) => part.replace(/<(?=link rel="modulepreload"|script type="module" src=)(link|script)/g, '<$1 fetchpriority="low"')
     html.head = html.head.map(later)
     html.bodyAppend = html.bodyAppend.map(later)

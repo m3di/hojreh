@@ -257,8 +257,20 @@ export async function markFinished(place: BackupPlace): Promise<void> {
   }
 }
 
+/** Whether a path in the list of stored files is one that `filesIn` could have written. */
+const staysInside = (path: string) => !/[\\\0]/.test(path) && path.split('/').every(part => part !== '' && part !== '.' && part !== '..')
+
+/** A link in an imported backup could lead to any file of this server. Backups have only files and folders. */
+async function refuseLinks(folder: string): Promise<void> {
+  for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile() || entry.isDirectory()) continue
+    throw new Error(`This backup has something else than files in it: ${relative(folder, join(entry.parentPath, entry.name))}. Do not use it`)
+  }
+}
+
 /** Reads a backup and compares everything with its checksums. `damaged` lists stored files that are missing or different. */
 async function checkBackup(folder: string): Promise<{ backup: Backup, list: FileList, damaged: string[] }> {
+  if (await statOrNull(folder)) await refuseLinks(folder)
   const backup = await readFile(join(folder, 'backup.json'), 'utf8').then(text => JSON.parse(text) as Backup, () => null)
   if (!backup || !NAME.test(backup.name)) throw new Error('This is not a complete backup of a shop')
   if (backup.format !== 1) throw new Error('A newer version of Hojreh made this backup. Restore it with that version.')
@@ -267,6 +279,9 @@ async function checkBackup(folder: string): Promise<{ backup: Backup, list: File
     throw new Error('The backup is damaged or incomplete')
   }
   const list = JSON.parse(await readFile(join(folder, 'uploads.json'), 'utf8')) as FileList
+  // The checksums are in the backup too, so they say nothing about who made it.
+  const strange = Object.keys(list).find(path => !staysInside(path))
+  if (strange !== undefined) throw new Error(`This backup names a file outside of its folder: ${JSON.stringify(strange)}. Do not use it`)
   const damaged = []
   for (const [path, { sha256: wanted }] of Object.entries(list)) if (!await matches(join('uploads', path), wanted)) damaged.push(path)
   return { backup, list, damaged }

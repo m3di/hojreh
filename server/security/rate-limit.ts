@@ -1,6 +1,8 @@
 export interface RateLimiter {
   /** Counts one attempt. Returns 0 when allowed, or the seconds to wait. */
   hit(key: string): number
+  /** Takes back one attempt that was not carried out. */
+  forgive(key: string): void
   /** Forgets a key, for example after a successful login. */
   reset(key: string): void
 }
@@ -30,6 +32,10 @@ export function createRateLimiter(options: { limit: number, windowMs: number, no
       if (window.count >= options.limit) return Math.ceil((window.endsAt - time) / 1000)
       window.count++
       return 0
+    },
+    forgive(key) {
+      const window = windows.get(key)
+      if (window && window.count > 0) window.count--
     },
     reset: key => void windows.delete(key),
   }

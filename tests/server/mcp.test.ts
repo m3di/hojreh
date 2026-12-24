@@ -53,7 +53,7 @@ const refund = defineOperation({
     if (fail) throw new Error(`broken for ${phone}`)
     const [row] = await ctx.db.select().from(settings).for('update')
     if ((row?.revision ?? 0) < 0) throw new OperationError('not_found', 'It is gone')
-    return [{ target: `refund ${phone}`, before: { revision: row?.revision ?? 0 }, after: { key, phone } }]
+    return [{ target: `refund`, before: { revision: row?.revision ?? 0 }, after: { key, phone } }]
   },
   async run(ctx, { key, phone, fail }) {
     if (breaks) throw new Error('broken while running')
@@ -61,7 +61,7 @@ const refund = defineOperation({
     const [row] = await ctx.db.select().from(settings)
     await ctx.db.insert(settings).values({ doc: {}, revision: 1 }).onConflictDoUpdate({ target: settings.id, set: { revision: (row?.revision ?? 0) + 1 } })
     ctx.afterCommit(() => void later.push(key))
-    ctx.audit({ target: `refund ${phone}`, before: { revision: row?.revision ?? 0 }, after: { key, phone } })
+    ctx.audit({ target: `refund`, before: { revision: row?.revision ?? 0 }, after: { key, phone } })
     runs.push(phone)
     return null
   },
@@ -375,19 +375,26 @@ describe('tokens', () => {
     expect(await status(third.access_token)).toBe(401)
   })
 
-  it('makes room for new apps without touching young ones, and stops at a limit', async () => {
+  it('makes room for new apps without touching young ones, and never lets one network keep others out', async () => {
     const { db } = database
     const fill = (count: number, age: string, name: string) => db.execute(sql`insert into oauth_clients (id, name, redirect_uris, created_at)
       select ${name} || n, 'x', '[]', now() - ${age}::interval from generate_series(1, ${count}::int) n`)
-    const register = () => oauth.register({ redirect_uris: ['https://app.example/back'] }).then(() => 'ok', (error: OAuthError) => error.status)
+    const register = (source = 'visitor') => oauth.register({ redirect_uris: ['https://app.example/back'] }, source).then(() => 'ok', (error: OAuthError) => error.status)
     const count = (name: string) => db.$count(oauthClients, like(oauthClients.id, `${name}%`))
     await db.delete(oauthClients)
     await fill(5, '2 hours', 'old')
     await fill(1500, '30 minutes', 'young')
     expect(await register()).toBe('ok')
     expect([await count('old'), await count('young')]).toEqual([0, 1500])
-    await fill(3500, '30 minutes', 'more')
-    expect(await register()).toBe(503)
+    await fill(3498, '30 minutes', 'flood')
+    await db.execute(sql`update oauth_clients set source = case when id like 'young%' then 'n' || id else 'flood' end where source is null`)
+    // The oldest of all, but its network has only this one.
+    await db.update(oauthClients).set({ createdAt: sql`now() - interval '50 minutes'` }).where(eq(oauthClients.id, 'young1'))
+    expect(await Promise.all([1, 2, 3].map(() => register()))).toEqual(['ok', 'ok', 'ok'])
+    expect(await register('flood')).toBe('ok')
+    expect(await count('young')).toBe(1500)
+    expect(await db.$count(oauthClients)).toBeLessThanOrEqual(5002)
+    expect(await count('flood')).toBeLessThan(3498)
     await db.execute(sql`update oauth_clients set created_at = now() - interval '61 minutes'`)
     expect(await register()).toBe('ok')
     expect(await db.$count(oauthClients)).toBe(1000)
@@ -650,8 +657,9 @@ describe('approvals', () => {
     expect([runs, later]).toEqual([[], []])
     const stored = JSON.stringify([
       await waitingFor(reference), await database.db.select().from(auditLog),
-      await database.run(getApproval, { reference }, owner), await call(client, 'approvals_get', { reference }),
+      await call(client, 'approvals_get', { reference }),
     ])
+    expect(await database.run(getApproval, { reference }, owner)).toMatchObject({ writtenByAgent: [{ field: 'phone', text: PHONE }] })
     expect(stored).not.toContain(SECRET)
     expect(stored).not.toContain(PHONE)
     expect((await waitingFor(reference)).changes[0]!.after).toEqual({ key: '[redacted]', phone: '[personal, changed]' })

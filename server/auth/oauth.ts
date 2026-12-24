@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { and, asc, eq, gt, inArray, lt, max, notExists } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, lt, max, notExists, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Permission } from '../../shared/permissions'
 import type { Database, Transaction } from '../db/client'
@@ -27,7 +27,7 @@ const REFRESH_GRACE = 10 * 1000
 /** Anyone may register a client. Above this number, the oldest that nobody let in make room for new ones. */
 const MAX_CLIENTS = 1000
 const YOUNG_CLIENT = 60 * MINUTE
-/** With this many no more are accepted. */
+/** Never more than this. Then the network with the most unused ones gives up its oldest, however young. */
 const MOST_CLIENTS = 5000
 
 /** Clients registered before `before` that no connection and no sign-in uses. */
@@ -259,14 +259,23 @@ export function createOAuth(db: Database, options: { url: string, fetchDocument?
     })
   }
 
-  /** Makes room for a new client. Returns false when there is none, so that a flood cannot fill the disk. */
+  /**
+   * Makes room for a new client, so that a flood neither fills the disk nor keeps others from registering: whoever sends
+   * it pushes out their own. Returns false when every client is in use, which takes that many sign-ins of staff.
+   */
   async function makeRoom(now: number): Promise<boolean> {
     const spare = await db.$count(oauthClients) - MAX_CLIENTS + 1
     if (spare <= 0) return true
+    const isUnused = (before: number) => unusedClients(db, new Date(before))
     // Never a young one: somebody may be signing in with it right now.
     const oldest = db.select({ id: oauthClients.id }).from(oauthClients)
-      .where(unusedClients(db, new Date(now - YOUNG_CLIENT))).orderBy(asc(oauthClients.createdAt)).limit(spare)
+      .where(isUnused(now - YOUNG_CLIENT)).orderBy(asc(oauthClients.createdAt)).limit(spare)
     await db.delete(oauthClients).where(inArray(oauthClients.id, oldest))
+    const excess = await db.$count(oauthClients) - MOST_CLIENTS + 1
+    if (excess <= 0) return true
+    const crowded = db.select({ id: oauthClients.id }).from(oauthClients).where(isUnused(now + MINUTE))
+      .orderBy(desc(sql`count(*) over (partition by ${oauthClients.source})`), asc(oauthClients.createdAt)).limit(excess)
+    await db.delete(oauthClients).where(inArray(oauthClients.id, crowded))
     return await db.$count(oauthClients) < MOST_CLIENTS
   }
 
@@ -338,7 +347,7 @@ export function createOAuth(db: Database, options: { url: string, fetchDocument?
     },
 
     /** RFC 7591, for clients without a metadata document. Every client is public: none gets a secret. */
-    async register(body: unknown) {
+    async register(body: unknown, source: string | null = null) {
       const parsed = clientMetadata.safeParse(body)
       if (!parsed.success) throw new OAuthError('invalid_client_metadata', 'Send client_name and redirect_uris')
       const redirectUris = parsed.data.redirect_uris
@@ -346,11 +355,11 @@ export function createOAuth(db: Database, options: { url: string, fetchDocument?
         throw new OAuthError('invalid_redirect_uri', 'redirect_uris must use https, or http on localhost, without a fragment')
       }
       if (!await makeRoom(Date.now())) {
-        throw new OAuthError('temporarily_unavailable', 'Too many apps registered in the last hour. Try again later, or use a personal token', 503)
+        throw new OAuthError('temporarily_unavailable', 'Too many apps are registered. Use a personal token', 503)
       }
       const id = newToken('client')
       const name = parsed.data.client_name || 'Unnamed app'
-      await db.insert(oauthClients).values({ id, name, redirectUris })
+      await db.insert(oauthClients).values({ id, name, redirectUris, source })
       return {
         client_id: id,
         client_id_issued_at: Math.floor(Date.now() / 1000),

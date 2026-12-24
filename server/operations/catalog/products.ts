@@ -11,6 +11,7 @@ import { OperationError } from '../errors'
 import { loadMedia, mediaView, requireMedia } from '../media/view'
 import { checkRevision } from './categories'
 import { CURRENCY, revisionField, textFields, titleField } from './inputs'
+import { dropFacts, needsApprovalForDrop } from './price-drop'
 import { refreshProduct, searchQuery } from './search'
 import { oldSlugs, saveSlugs } from './slugs'
 import { heldStock, LOW_STOCK, requireNotHeld, sellableStock } from './stock'
@@ -172,6 +173,10 @@ export const updateProduct = defineOperation({
   }),
   permission: 'catalog.write',
   risk: 'direct',
+  // Publishing again shows the prices that were changed meanwhile.
+  needsApproval: needsApprovalForDrop,
+  volatile: ['stock', 'updatedAt'],
+  facts: dropFacts,
   run: (ctx, { product, expectedRevision, ...patch }) => changeProduct(ctx, product, expectedRevision, patch),
 })
 

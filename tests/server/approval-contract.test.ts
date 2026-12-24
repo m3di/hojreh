@@ -1,12 +1,13 @@
-import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { toReference } from '../../shared/references'
-import { media, products, staff, unknownPayments } from '../../server/db/schema'
+import { media, staff, unknownPayments } from '../../server/db/schema'
 import { registry } from '../../server/operations'
 import { staffIdOf } from '../../server/operations/actor'
 import type { AuditEntry, OperationContext } from '../../server/operations/define'
 import { createRunner } from '../../server/operations/runner'
 import { OWNER, testDatabase } from '../support/database'
+import { placeSample, sampleOrder, samplePage, sampleProducts } from '../support/samples'
+import type { Run } from '../support/samples'
 
 vi.mock('../../server/runtime', async () => (await import('../support/runtime')).runtime)
 
@@ -16,8 +17,6 @@ beforeAll(async () => {
   await database.db.insert(staff).values({ id: staffIdOf(OWNER)!, name: 'Owner', email: 'owner@example.com', role: 'owner', passwordHash: 'x' })
 })
 afterAll(() => database.pool.end())
-
-type Run = (name: string, input: unknown) => Promise<unknown>
 
 /**
  * One case for every operation that needs approval: prepares the shop and returns the input to try. Use every
@@ -89,31 +88,6 @@ const CASES: Record<string, (run: Run) => Promise<unknown>> = {
   },
 }
 
-/** An order with everything that an operation could change. */
-const sampleOrder = async (run: Run, payment: string) => (await placeSample(run, payment)).number
-
-async function placeSample(run: Run, payment: string) {
-  await run('drivers.configure', { kind: 'payment', id: 'manual-transfer', enabled: true, patch: { holder: 'Sample Shop', card: '6037990000000006' } })
-  await run('drivers.configure', { kind: 'payment', id: 'cash-on-delivery', enabled: true })
-  await run('selling.update', { patch: { delivery: [{ id: 'post', name: { en: 'Post' }, price: 0 }], limits: { openPerPhone: 0 } } })
-  const { ref } = await run('catalog.create-product', { title: { en: 'Cup' }, status: 'active', variants: [{ price: 1000, stock: 5 }] }) as { ref: string }
-  const { variants } = await run('catalog.get-product', { product: ref }) as { variants: { ref: string }[] }
-  const { started, basket } = await run('basket.add', { basket: null, language: 'en', variant: variants[0]!.ref, quantity: 2 }) as { started: string, basket: { fingerprint: string } }
-  const contact = { name: 'Sample', phone: '09120000000', country: 'IR', province: 'tehran', city: 'Tehran', address: 'Sample street 5', postalCode: '1234567891' }
-  return await run('checkout.place', {
-    basket: started, language: 'en', key: randomUUID(), contact, delivery: 'post', payment, expectedTotal: 2000, fingerprint: basket.fingerprint, source: null,
-  }) as { number: string, key: string }
-}
-
-const samplePage = (run: Run) => run('pages.create', { title: { en: 'Shipping' }, sections: [{ type: 'rich-text', settings: { body: { en: 'By post.' } } }] }) as Promise<{ ref: string }>
-
-type Product = { ref: string }
-/** The products of the demo shop, which is loaded once. */
-async function sampleProducts(run: Run) {
-  if (!await database.db.$count(products)) await run('catalog.load-demo', {})
-  return (await run('catalog.list-products', {}) as { products: [Product, Product, Product] }).products
-}
-
 /** Everything in the database, as text. */
 async function contents(db: OperationContext['db']): Promise<string> {
   const { rows } = await db.execute<{ name: string }>('select tablename as name from pg_tables where schemaname = \'public\' order by 1')
@@ -139,8 +113,8 @@ describe('operations that need approval', () => {
     class Undo extends Error {}
     await expect(db.transaction(async (tx) => {
       const ctx = {
-        db: tx, actor: OWNER, now: new Date(), audit() {}, markSecret() {}, markPersonal() {}, afterCommit() {}, afterRollback() {},
-      } satisfies Record<keyof OperationContext, unknown> & { afterRollback(): void }
+        db: tx, actor: OWNER, now: new Date(), audit() {}, markSecret() {}, afterCommit() {}, afterRollback() {},
+      } satisfies Record<Exclude<keyof OperationContext, 'askedBy'>, unknown> & { afterRollback(): void }
       const before = await contents(tx)
       const reviewed = await operation.review!(ctx, operation.input.parse(input))
       expect(await contents(tx) === before, 'the review changed a row').toBe(true)

@@ -20,7 +20,7 @@ import { applyPreset } from '../../server/operations/theme/presets'
 import { addSection, setLinks, updateSection } from '../../server/operations/theme/draft'
 import { createPreview, getPreviewPage } from '../../server/operations/theme/preview'
 import { sitemapIndex, sitemapXml } from '../../server/sitemap'
-import { LINK_PATTERN } from '../../shared/theme/parts'
+import { link, LINK_PATTERN } from '../../shared/theme/parts'
 import { PRESET_IDS, THEME_PRESETS } from '../../shared/theme/presets'
 import { themeSchema } from '../../shared/theme/schema'
 import { EDITOR, MANAGER, mcpActor, testDatabase } from '../support/database'
@@ -140,7 +140,9 @@ it('does not let an old tab replace a section that changed since', async () => {
 
 it('allows only links that stay in the shop or are https', () => {
   for (const good of ['P-1', 'C-20', '/products?max=100', '/', 'https://example.com/a']) expect(good).toMatch(LINK_PATTERN)
-  for (const bad of ['javascript:alert(1)', '//evil.example', '/\\evil.example', 'http://example.com', 'P-0', 'data:text/html,x', '/a b']) expect(bad).not.toMatch(LINK_PATTERN)
+  for (const bad of ['javascript:alert(1)', '//evil.example', '/\\evil.example', 'http://example.com', 'P-0', 'data:text/html,x', '/a b', 'https://shop.example@evil.example', 'https://a:b@evil.example/x']) expect(bad).not.toMatch(LINK_PATTERN)
+  for (const good of ['https://maps.example/@35.7,51.4', '/products?by=a@b', '/page/می%E2%80%8Cخواهم']) expect(link.safeParse(good).success, good).toBe(true)
+  for (const bad of ['https://shop.example/\u202Emoc', '/pro\u200Cducts', 'https://sho\u200Bp.example', 'https://a@b.example']) expect(link.safeParse(bad).success, bad).toBe(false)
 })
 
 describe('what leaves the server', () => {

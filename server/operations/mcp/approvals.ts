@@ -8,12 +8,12 @@ import { getSecretBox } from '../../runtime'
 import { newReference } from '../../security/tokens'
 import { actorLabel, hasPermission, staffIdOf } from '../actor'
 import type { AnyOperation, AuditEntry, OperationContext, ReviewContext, ReviewFacts } from '../define'
-import { defineOperation } from '../define'
+import { canNeedApproval, defineOperation } from '../define'
 import { OperationError } from '../errors'
 import { activeRegistry } from '../registry'
 import { createRunner, publicIssues } from '../runner'
 import type { PrivateValues } from '../../security/redact'
-import { collectPrivate, leaves, noPrivateValues, redact } from '../../security/redact'
+import { collectPrivate, noPrivateValues, personalTexts, redact } from '../../security/redact'
 import { toolName, withToolNames } from '../../mcp/names'
 
 const EXPIRES_AFTER = 7 * 24 * 60 * 60 * 1000
@@ -39,7 +39,7 @@ function canonical(value: unknown, without: readonly string[] = []): string {
 
 /** Equal only when an operation would change the same things, from the same values, to the same values. */
 const fingerprint = (operation: AnyOperation, entries: AuditEntry[]) =>
-  createHash('sha256').update(canonical(entries.map(({ target, before = null, after = null }) => ({ target, before, after })), operation.volatile)).digest('hex')
+  createHash('sha256').update(canonical(entries.map(({ target, before = null, after = null, newTarget }) => ({ target: newTarget ?? target, before, after })), operation.volatile)).digest('hex')
 
 const statusOf = (row: Row, now: Date) => row.status === 'pending' && row.expiresAt <= now ? 'expired' : row.status
 
@@ -65,26 +65,39 @@ const reviewContext = (ctx: OperationContext, db: Transaction, found: PrivateVal
   actor: ctx.actor,
   now: ctx.now,
   markSecret: value => void found.secrets.add(value),
-  markPersonal: value => leaves(value).forEach(leaf => found.personal.add(leaf)),
 })
 
 class RolledBack extends Error {}
+
+/** What the operation says it would do. One without a `review` is tried out, so the caller has to undo what this did. */
+async function reviewOrTry(context: ReviewContext, operation: AnyOperation, data: unknown): Promise<AuditEntry[]> {
+  if (operation.review) return operation.review(context, data)
+  const entries: AuditEntry[] = []
+  await operation.run({ ...context, audit: entry => void entries.push(entry), afterCommit() {}, afterRollback() {} }, data, undefined)
+  return entries
+}
 
 /** What the operation would change if it ran now. Whatever `review` itself does to the database is undone. */
 async function reviewWithoutTrace(ctx: OperationContext, operation: AnyOperation, input: unknown) {
   const { data, found } = parseInput(operation, input)
   let entries: AuditEntry[] = []
   await ctx.db.transaction(async (tx) => {
-    entries = await operation.review!(reviewContext(ctx, tx, found), data)
+    entries = await reviewOrTry(reviewContext(ctx, tx, found), operation, data)
     throw new RolledBack()
   }).catch((error) => {
     if (!(error instanceof RolledBack)) throw error
   })
-  const recorded = entries.map(({ target, before, after }) => ({
-    target: String(redact(target, found)),
-    before: redact(before, found) ?? null,
-    after: redact(after, found, before) ?? null,
+  const shown = (values: PrivateValues) => entries.map(({ target, before, after, newTarget }) => ({
+    target: newTarget ?? String(redact(target, values)),
+    before: redact(before, values) ?? null,
+    // The reference it had in the trial is not the one it will get.
+    after: redact(newTarget ? { ...after as object, ref: undefined } : after, values, before) ?? null,
   }))
+  const recorded = shown(found)
+  // Secrets are also removed by value, so an agent could name an amount as its secret to hide the amount.
+  if (JSON.stringify(recorded) !== JSON.stringify(shown({ ...found, secrets: new Set() }))) {
+    throw new OperationError('invalid_input', 'A secret has the same text as something that has to be shown to whoever approves')
+  }
   return { data, entries, recorded }
 }
 
@@ -104,7 +117,7 @@ export const requestApproval = defineOperation({
     const { actor, now } = ctx
     if (actor.type !== 'mcp') throw new OperationError('forbidden', 'Only an agent asks for approval')
     const operation = findOperation(name)
-    if (operation.risk !== 'approval' || operation.kind !== 'write') throw new Error(`${name} does not need approval`)
+    if (!canNeedApproval(operation) || operation.kind !== 'write') throw new Error(`${name} does not need approval`)
     if (!hasPermission(actor, operation.permission)) {
       throw new OperationError('forbidden', `This connection may not use ${name}`, { permission: operation.permission })
     }
@@ -165,7 +178,7 @@ function mayDecide(ctx: OperationContext, row: Pick<Row, 'operation'>): boolean 
 
 function visibleTo(ctx: OperationContext) {
   if (ctx.actor.type === 'mcp') return eq(approvals.connectionId, ctx.actor.connectionId)
-  const decidable = activeRegistry().all().filter(item => item.risk === 'approval' && hasPermission(ctx.actor, item.permission))
+  const decidable = activeRegistry().all().filter(item => canNeedApproval(item) && hasPermission(ctx.actor, item.permission))
   return or(eq(approvals.staffId, staffIdOf(ctx.actor)!), inArray(approvals.operation, decidable.map(item => item.name)))
 }
 
@@ -223,7 +236,8 @@ async function readFacts(ctx: OperationContext, row: Row, from: number, limit: n
   try {
     const { data, found } = parseInput(operation, request.input)
     const facts = await operation.facts(reviewContext(ctx, ctx.db, found), data, row.changes)
-    const { summary = [], titles = {}, notes = [] } = redact(facts, found) as ReviewFacts
+    // The operation chose these names and values for the person who decides, so no field name hides them.
+    const { summary = [], titles = {}, notes = [] } = redact(facts, { ...found, personalNames: new Set() }) as ReviewFacts
     const shown = JSON.stringify(row.changes.slice(from, from + limit))
     return { summary, notes, titles: Object.fromEntries(Object.entries(titles).filter(([reference]) => shown.includes(`"${reference}"`))) }
   }
@@ -231,6 +245,20 @@ async function readFacts(ctx: OperationContext, row: Row, from: number, limit: n
     if (error instanceof OperationError) return nothing
     throw error
   }
+}
+
+/**
+ * What the agent wrote in fields for personal data, which the changes leave out. `text` is null for a person who may not
+ * see customers. Empty when the request can no longer be read, and then it cannot be approved either.
+ */
+function agentTexts(ctx: OperationContext, row: Row): { field: string, text: string | null }[] {
+  const operation = activeRegistry().get(row.operation)
+  const request = operation && openRequest(row)
+  if (!request || !operation.input.safeParse(request.input ?? {}).success) return []
+  const mayRead = hasPermission(ctx.actor, 'customers.read')
+  const { found } = parseInput(operation, request.input)
+  return personalTexts(operation.input, request.input)
+    .map(({ field, text }) => ({ field, text: mayRead ? String(redact(text, found)) : null }))
 }
 
 export const getApproval = defineOperation({
@@ -255,6 +283,7 @@ export const getApproval = defineOperation({
       changes: row.changes.slice(from, from + limit),
       changeCount: row.changes.length,
       ...await readFacts(ctx, row, from, limit),
+      writtenByAgent: agentTexts(ctx, row),
       requestedBy: row.requestedBy,
       decidedBy: row.decidedBy,
       mayDecide: summary.status === 'pending' && mayDecide(ctx, row),
@@ -295,6 +324,7 @@ export const approve = defineOperation({
     let status: 'approved' | 'stale' | 'failed' = 'approved'
     let error: Row['error'] = null
     let differs = false
+    const known = noPrivateValues()
     try {
       const operation = findOperation(row.operation)
       const request = openRequest(row)
@@ -304,15 +334,19 @@ export const approve = defineOperation({
       }
       // Not undone here, so that its locks last until the operation has run.
       const { data, found } = parseInput(operation, request.input)
-      const entries = await operation.review!(reviewContext(ctx, ctx.db, found), data)
-      if (fingerprint(operation, entries) !== request.fingerprint) {
-        throw new OperationError('conflict', 'What this request would change is different now. Ask the agent to look again and make a new request')
-      }
+      found.secrets.forEach(secret => known.secrets.add(secret))
+      const isStale = () => new OperationError('conflict', 'What this request would change is different now. Ask the agent to look again and make a new request')
+      const entries = await operation.review?.(reviewContext(ctx, ctx.db, found), data)
+      if (entries && fingerprint(operation, entries) !== request.fingerprint) throw isStale()
       await createRunner(ctx.db, {
         outer: ctx,
+        askedBy: row.requestedBy,
         check(done) {
-          differs = fingerprint(operation, done) !== request.fingerprint
-          if (differs) throw new OperationError('internal', 'This would have done something else than it showed, so it was undone. Please report it to the Hojreh project')
+          if (fingerprint(operation, done) === request.fingerprint) return
+          // Without a review the run itself is the comparison, and it is undone.
+          if (!entries) throw isStale()
+          differs = true
+          throw new OperationError('internal', 'This would have done something else than it showed, so it was undone. Please report it to the Hojreh project')
         },
       })(operation, request.input, ctx.actor)
     }
@@ -321,7 +355,7 @@ export const approve = defineOperation({
       if (!(caught instanceof OperationError) || caught.code === 'forbidden' || (caught.code === 'internal' && !differs)) throw caught
       if (differs) console.error(`[approvals.approve] ${row.operation} audited something else than its review showed`)
       status = caught.code === 'conflict' ? 'stale' : 'failed'
-      error = { code: caught.code, message: caught.message }
+      error = { code: caught.code, message: String(redact(caught.message, known)) }
     }
     await ctx.db.update(approvals).set({ status, error, decidedAt: ctx.now, decidedBy: actorLabel(ctx.actor) })
       .where(eq(approvals.id, reference))

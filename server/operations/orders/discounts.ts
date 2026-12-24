@@ -7,7 +7,7 @@ import { discounts, orders } from '../../db/schema'
 import { checkRevision } from '../catalog/categories'
 import { CURRENCY } from '../catalog/inputs'
 import { roundPrice } from '../catalog/prices'
-import type { ReviewContext } from '../define'
+import type { AuditEntry, ReviewContext } from '../define'
 import { defineOperation } from '../define'
 import { OperationError } from '../errors'
 
@@ -124,6 +124,31 @@ export const getDiscount = defineOperation({
   },
 })
 
+/** Whether a code can take more than half off. An amount cannot when the goods have to cost at least twice as much. */
+const isGenerous = ({ kind, value, minimum }: Pick<Row, 'kind' | 'value' | 'minimum'>) => kind === 'percent' ? value > 50 : minimum < value * 2
+
+/** Whether more people can use a code than before. Nothing before: it is new. */
+function isLooser(after: Row, before?: Row): boolean {
+  if (!before?.active) return true
+  const start = (row: Row) => row.startsAt?.getTime() ?? -Infinity
+  const end = (row: Row) => row.endsAt?.getTime() ?? Infinity
+  const limit = (count: number | null) => count ?? Infinity
+  return after.minimum < before.minimum || start(after) < start(before) || end(after) > end(before)
+    || limit(after.totalLimit) > limit(before.totalLimit) || limit(after.phoneLimit) > limit(before.phoneLimit)
+}
+
+const needsApproval = {
+  when: 'an active code can take more than half off: a percentage above 50, or an amount without a minimum of at least twice as much. '
+    + 'Making such a code stricter is direct',
+  check: async (_ctx: ReviewContext, entries: AuditEntry[]) => entries.some(({ before, after }) =>
+    (after as Row).active && isGenerous(after as Row) && isLooser(after as Row, before as Row | undefined)),
+}
+
+/** Fields without a value are not shown, and here that is what matters. */
+const limitFacts = async (_ctx: ReviewContext, _input: unknown, changes: AuditEntry[]) => ({
+  notes: changes.some(({ after }) => (after as Row).totalLimit === null && (after as Row).endsAt === null) ? ['discount-without-limit'] : [],
+})
+
 export const createDiscount = defineOperation({
   name: 'discounts.create',
   description: 'Adds a discount code that customers enter in the basket. It works at once unless startsAt or active say otherwise. '
@@ -143,11 +168,14 @@ export const createDiscount = defineOperation({
   permission: 'discounts.write',
   risk: 'direct',
   destructive: false,
+  needsApproval,
+  facts: limitFacts,
+  volatile: ['ref'],
   async run(ctx, input) {
     checkDates(input)
     const [row] = await ctx.db.insert(discounts).values({ ...input, createdAt: ctx.now }).onConflictDoNothing().returning()
     if (!row) throw new OperationError('conflict', `There is already a code ${input.code}. Change it with discounts.update.`, { reason: 'code_taken' })
-    ctx.audit({ target: toReference('D', row.id), after: view(row) })
+    ctx.audit({ target: toReference('D', row.id), newTarget: 'new-discount', after: view(row) })
     return view(row)
   },
 })
@@ -175,6 +203,8 @@ export const updateDiscount = defineOperation({
   }),
   permission: 'discounts.write',
   risk: 'direct',
+  needsApproval,
+  facts: limitFacts,
   async run(ctx, { discount, expectedRevision, ...patch }) {
     const before = await lockDiscount(ctx, discount)
     checkRevision(toReference('D', discount), expectedRevision, before.revision)
