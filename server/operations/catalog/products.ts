@@ -4,7 +4,7 @@ import { LANGUAGE_CODES } from '../../../shared/languages'
 import { parseReference, referenceField, toReference } from '../../../shared/references'
 import { mergeTranslated, translatedText } from '../../../shared/translated'
 import { categories, productCategories, productMedia, products, variants } from '../../db/schema'
-import type { ProductStatus } from '../../db/schema'
+import type { ProductOption, ProductStatus } from '../../db/schema'
 import type { OperationContext, ReviewContext } from '../define'
 import { defineOperation } from '../define'
 import { OperationError } from '../errors'
@@ -16,7 +16,7 @@ import { oldSlugs, saveSlugs } from './slugs'
 import { LOW_STOCK } from './stock'
 import { loadTree, notFound, withDescendants } from './tree'
 import {
-  cleanOptions, lockProduct, stockFacts, MAX_VARIANTS, newVariant, optionsField, productNotFound, saveVariants, variantsOf, variantView,
+  cleanOptions, listedVariant, lockProduct, stockFacts, MAX_VARIANTS, newVariant, optionsField, productNotFound, saveVariants, variantsOf, variantView,
 } from './variants'
 import type { ProductRow } from './variants'
 
@@ -169,35 +169,77 @@ export const updateProduct = defineOperation({
   }),
   permission: 'catalog.write',
   risk: 'direct',
-  async run(ctx, { product: id, expectedRevision, ...patch }) {
-    const row = await lockProduct(ctx, id)
-    const ref = toReference('P', id)
-    checkRevision(ref, expectedRevision, row.revision)
-    const before = await productView(ctx, row)
-    const title = mergeTranslated(row.title, patch.title)
-    requireTitle(title)
-    const status: ProductStatus = patch.status ?? row.status
-    const [after] = await ctx.db.update(products).set({
-      title,
-      status,
-      publishedAt: row.publishedAt ?? (status === 'active' ? ctx.now : null),
-      shortText: mergeTranslated(row.shortText, patch.shortText),
-      description: mergeTranslated(row.description, patch.description),
-      seoTitle: mergeTranslated(row.seoTitle, patch.seoTitle),
-      seoDescription: mergeTranslated(row.seoDescription, patch.seoDescription),
-      // Nobody can have followed an address of a product that was never public.
-      slug: await saveSlugs(ctx, { kind: 'product', id, current: row.slug, patch: patch.slug, title, forgetOld: !row.publishedAt }),
-      specifications: patch.specifications ? cleanSpecifications(patch.specifications) : undefined,
-      revision: row.revision + 1,
-      updatedAt: ctx.now,
-    }).where(eq(products.id, id)).returning()
-    if (patch.categories) await setCategories(ctx, id, patch.categories)
-    if (patch.media) await setMedia(ctx, id, patch.media)
-    await refreshProduct(ctx, id)
-    const view = await productView(ctx, after!)
-    ctx.audit({ target: ref, before, after: view })
-    return view
-  },
+  run: (ctx, { product, expectedRevision, ...patch }) => changeProduct(ctx, product, expectedRevision, patch),
+})
+
+type ProductPatch = Partial<Omit<z.output<typeof newProduct>, 'options' | 'variants'>>
+
+async function changeProduct(
+  ctx: OperationContext,
+  id: number,
+  expectedRevision: number | undefined,
+  patch: ProductPatch,
+  changeVariants?: () => Promise<ProductOption[]>,
+) {
+  const row = await lockProduct(ctx, id)
+  const ref = toReference('P', id)
+  checkRevision(ref, expectedRevision, row.revision)
+  const before = await productView(ctx, row)
+  const title = mergeTranslated(row.title, patch.title)
+  requireTitle(title)
+  const status: ProductStatus = patch.status ?? row.status
+  const [after] = await ctx.db.update(products).set({
+    title,
+    status,
+    publishedAt: row.publishedAt ?? (status === 'active' ? ctx.now : null),
+    shortText: mergeTranslated(row.shortText, patch.shortText),
+    description: mergeTranslated(row.description, patch.description),
+    seoTitle: mergeTranslated(row.seoTitle, patch.seoTitle),
+    seoDescription: mergeTranslated(row.seoDescription, patch.seoDescription),
+    // Nobody can have followed an address of a product that was never public.
+    slug: await saveSlugs(ctx, { kind: 'product', id, current: row.slug, patch: patch.slug, title, forgetOld: !row.publishedAt }),
+    specifications: patch.specifications ? cleanSpecifications(patch.specifications) : undefined,
+    options: await changeVariants?.(),
+    revision: row.revision + 1,
+    updatedAt: ctx.now,
+  }).where(eq(products.id, id)).returning()
+  if (patch.categories) await setCategories(ctx, id, patch.categories)
+  if (patch.media) await setMedia(ctx, id, patch.media)
+  await refreshProduct(ctx, id)
+  const view = await productView(ctx, after!)
+  ctx.audit({ target: ref, before, after: view })
+  return view
+}
+
+/** The panel's form holds everything about a product, so it is saved as one change: all of it or nothing. */
+export const saveProduct = defineOperation({
+  name: 'catalog.save-product',
+  description: 'Saves the whole form of a product at once: texts, categories, media, options and variants, also deleting variants.',
+  kind: 'write',
+  input: z.strictObject({
+    product: referenceField('P'),
+    expectedRevision: revisionField,
+    title: titleField('Title of the product').optional(),
+    ...fields,
+    choices: z.strictObject({
+      options: optionsField,
+      variants: z.array(listedVariant).min(1).max(MAX_VARIANTS),
+      remove: z.array(referenceField('V')).max(MAX_VARIANTS).default([]).describe('Variants to delete with their stock history'),
+    }).optional(),
+  }),
+  permission: 'catalog.write',
+  // It can delete variants, which an agent may only do with approval. Agents have the smaller operations.
+  risk: 'never',
+  run: (ctx, { product, expectedRevision, choices, ...patch }) => changeProduct(ctx, product, expectedRevision, patch, choices && (async () => {
+    const options = cleanOptions(choices.options)
+    if (choices.remove.length) {
+      // In the order of their ids, like every other lock on variants.
+      await ctx.db.select({ id: variants.id }).from(variants).where(eq(variants.productId, product)).orderBy(variants.id).for('update')
+      await ctx.db.delete(variants).where(and(eq(variants.productId, product), inArray(variants.id, choices.remove)))
+    }
+    await saveVariants(ctx, product, options, choices.variants)
+    return options
+  })),
 })
 
 export const deleteProduct = defineOperation({
@@ -225,45 +267,54 @@ export const deleteProduct = defineOperation({
   },
 })
 
+const listInput = z.strictObject({
+  query: z.string().trim().max(200).optional().describe('Words from the title or details, an SKU, or a reference such as P-12'),
+  status: z.enum(STATUSES).optional(),
+  category: referenceField('C', 'Only products in this category or below it').optional(),
+  stock: z.enum(['out', 'low']).optional()
+    .describe(`Only products with a variant on sale that has none left (out), or between 1 and ${LOW_STOCK} (low)`),
+  missingLanguage: z.enum(LANGUAGE_CODES).optional().describe('Only products without a title or description in this language'),
+  before: referenceField('P', 'To get the next page: the `next` of the last one').optional(),
+  limit: z.int().min(1).max(100).default(30),
+})
+
+/** One page of the products that staff see, and how many there are in all. */
+async function findProducts(ctx: OperationContext, input: z.output<typeof listInput>) {
+  const { query, status, category, stock, missingLanguage, before, limit } = input
+  const conditions = [status && eq(products.status, status)]
+  if (query) {
+    const byRef = parseReference('P', query)
+    const words = searchQuery(query, 'staff')
+    conditions.push(or(byRef === null ? undefined : eq(products.id, byRef), words ? sql`${products.search} @@ ${words}` : undefined) ?? sql`false`)
+  }
+  if (category) {
+    const ids = withDescendants((await loadTree(ctx)).require(category)).map(node => node.row.id)
+    conditions.push(inArray(products.id, ctx.db.select({ id: productCategories.productId }).from(productCategories).where(inArray(productCategories.categoryId, ids))))
+  }
+  if (stock) {
+    conditions.push(inArray(products.id, ctx.db.select({ id: variants.productId }).from(variants).where(and(
+      variants.active, stock === 'out' ? eq(variants.stock, 0) : sql`${variants.stock} between 1 and ${LOW_STOCK}`,
+    ))))
+  }
+  if (missingLanguage) conditions.push(sql`not (${products.title} ? ${missingLanguage} and ${products.description} ? ${missingLanguage})`)
+
+  const [total] = await ctx.db.select({ count: count() }).from(products).where(and(...conditions))
+  const rows = await ctx.db.select().from(products)
+    .where(and(...conditions, before ? lt(products.id, before) : undefined))
+    .orderBy(desc(products.id)).limit(limit + 1)
+  const page = rows.slice(0, limit)
+  return { total: total!.count, page, next: rows.length > limit ? toReference('P', page.at(-1)!.id) : null }
+}
+
 export const listProducts = defineOperation({
   name: 'catalog.list-products',
   description: 'Products for staff, newest first, also drafts and archived ones, with price range and total stock. Prices are in rials.',
   kind: 'read',
-  input: z.strictObject({
-    query: z.string().trim().max(200).optional().describe('Words from the title or details, an SKU, or a reference such as P-12'),
-    status: z.enum(STATUSES).optional(),
-    category: referenceField('C', 'Only products in this category or below it').optional(),
-    stock: z.enum(['out', 'low']).optional()
-      .describe(`Only products with a variant on sale that has none left (out), or between 1 and ${LOW_STOCK} (low)`),
-    missingLanguage: z.enum(LANGUAGE_CODES).optional().describe('Only products without a title or description in this language'),
-    before: referenceField('P', 'To get the next page: the `next` of the last one').optional(),
-    limit: z.int().min(1).max(100).default(30),
-  }),
+  input: listInput,
   permission: 'catalog.read',
   risk: 'direct',
-  async run(ctx, { query, status, category, stock, missingLanguage, before, limit }) {
-    const conditions = [status && eq(products.status, status)]
-    if (query) {
-      const byRef = parseReference('P', query)
-      const words = searchQuery(query, 'staff')
-      conditions.push(or(byRef === null ? undefined : eq(products.id, byRef), words ? sql`${products.search} @@ ${words}` : undefined) ?? sql`false`)
-    }
-    if (category) {
-      const ids = withDescendants((await loadTree(ctx)).require(category)).map(node => node.row.id)
-      conditions.push(inArray(products.id, ctx.db.select({ id: productCategories.productId }).from(productCategories).where(inArray(productCategories.categoryId, ids))))
-    }
-    if (stock) {
-      conditions.push(inArray(products.id, ctx.db.select({ id: variants.productId }).from(variants).where(and(
-        variants.active, stock === 'out' ? eq(variants.stock, 0) : sql`${variants.stock} between 1 and ${LOW_STOCK}`,
-      ))))
-    }
-    if (missingLanguage) conditions.push(sql`not (${products.title} ? ${missingLanguage} and ${products.description} ? ${missingLanguage})`)
-
-    const [total] = await ctx.db.select({ count: count() }).from(products).where(and(...conditions))
-    const rows = await ctx.db.select().from(products)
-      .where(and(...conditions, before ? lt(products.id, before) : undefined))
-      .orderBy(desc(products.id)).limit(limit + 1)
-    const page = rows.slice(0, limit)
+  async run(ctx, input) {
+    const { total, page, next } = await findProducts(ctx, input)
     const ids = page.map(row => row.id)
     const totals = !ids.length
       ? []
@@ -277,7 +328,7 @@ export const listProducts = defineOperation({
     const covers = await coverImages(ctx, ids, 1)
     const media = await loadMedia(ctx, [...covers.values()].flat())
     return {
-      total: total!.count,
+      total,
       currency: CURRENCY,
       products: page.map((row) => {
         const { variants, stock, from, to } = totals.find(item => item.id === row.id)!
@@ -293,8 +344,66 @@ export const listProducts = defineOperation({
           updatedAt: row.updatedAt,
         }
       }),
-      next: rows.length > limit ? toReference('P', page.at(-1)!.id) : null,
+      next,
     }
+  },
+})
+
+/** For checking and counting stock, which is about variants: a product is only where they belong. */
+export const listStock = defineOperation({
+  name: 'catalog.list-stock',
+  description: 'Products with the exact stock of each variant, newest first. Takes the same filters as catalog.list-products; '
+    + 'with a stock filter, each product still comes with all of its variants.',
+  kind: 'read',
+  input: listInput,
+  permission: 'catalog.read',
+  risk: 'direct',
+  async run(ctx, input) {
+    const { total, page, next } = await findProducts(ctx, input)
+    const ids = page.map(row => row.id)
+    const own = ids.length
+      ? await ctx.db.select().from(variants).where(inArray(variants.productId, ids)).orderBy(variants.position, variants.id)
+      : []
+    const covers = await coverImages(ctx, ids, 1)
+    const media = await loadMedia(ctx, [...covers.values()].flat())
+    return {
+      total,
+      lowAt: LOW_STOCK,
+      products: page.map((row) => {
+        const cover = media.get(covers.get(row.id)?.[0] ?? 0)
+        return {
+          ref: toReference('P', row.id),
+          title: row.title,
+          status: row.status,
+          options: row.options,
+          image: cover ? mediaView(cover) : null,
+          variants: own.filter(item => item.productId === row.id).map(variantView),
+        }
+      }),
+      next,
+    }
+  },
+})
+
+/** The keys already in use, so that the same color or size gets the same key in the next product. */
+export const listOptions = defineOperation({
+  name: 'catalog.list-options',
+  description: 'Every option and value that products of this shop use, with their keys and names. Use these keys again in new products: customers filter by them.',
+  kind: 'read',
+  input: z.strictObject({}),
+  permission: 'catalog.read',
+  risk: 'direct',
+  async run(ctx) {
+    const rows = await ctx.db.select({ options: products.options }).from(products)
+      .where(sql`${products.options} <> '[]'::jsonb`).orderBy(products.id)
+    const found = new Map<string, { name: ProductOption['name'], values: Map<string, ProductOption['values'][number]> }>()
+    for (const { key, name, values } of rows.flatMap(row => row.options)) {
+      // Products can disagree on a name or color. The oldest decides, as in the filters visitors see.
+      const option = found.get(key) ?? { name, values: new Map() }
+      found.set(key, option)
+      for (const value of values) if (!option.values.has(value.key)) option.values.set(value.key, value)
+    }
+    return { options: [...found].map(([key, { name, values }]) => ({ key, name, values: [...values.values()] })) }
   },
 })
 
@@ -309,5 +418,5 @@ export async function coverImages(ctx: OperationContext, productIds: number[], p
 }
 
 export const productOperations = [
-  listProducts, getProduct, createProduct, updateProduct, deleteProduct,
+  listProducts, listStock, listOptions, getProduct, createProduct, updateProduct, saveProduct, deleteProduct,
 ] as const

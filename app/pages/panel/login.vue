@@ -1,36 +1,24 @@
 <script setup lang="ts">
-import type { MessageKey } from '~/utils/messages'
-
 definePageMeta({ layout: 'panel' })
 
 const { t } = useLanguage()
 const route = useRoute()
 const form = reactive({ email: '', password: '' })
-const busy = ref(false)
-const problem = ref<MessageKey | null>(null)
+const { busy, problem, act } = useAction()
 
 useHead({ title: () => t('panel.login.title') })
 
-async function submit() {
-  busy.value = true
-  problem.value = null
-  try {
-    await $fetch('/api/auth/login', { method: 'POST', body: form })
-    // Only a page of the panel: anything else could send a person who just signed in to another site.
-    const next = route.query.next
-    await navigateTo(typeof next === 'string' && /^\/panel(?:[/?]|$)/.test(next) ? next : '/panel')
-  }
-  catch (error) {
-    problem.value = failureMessage(error)
-  }
-  finally {
-    busy.value = false
-  }
-}
+const submit = () => act(async () => {
+  await $fetch('/api/auth/login', { method: 'POST', body: form })
+  // Only a page of the panel: anything else could send a person who just signed in to another site.
+  const next = route.query.next
+  await navigateTo(typeof next === 'string' && /^\/panel(?:[/?]|$)/.test(next) ? next : '/panel')
+})
 </script>
 
 <template>
   <form
+    class="stack"
     method="post"
     @submit.prevent="submit"
   >

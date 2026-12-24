@@ -37,3 +37,8 @@ export function parseMoney(text: string, unit: MoneyUnit): Money | null {
   const amount = value * RIALS_PER[unit]
   return Number.isSafeInteger(amount) ? { amount, currency: 'IRR' } : null
 }
+
+/** An amount as text for an input field: in `unit`, with separators but without the unit's name. */
+export function moneyInputText(amount: number, options: { language: Language, unit: MoneyUnit }): string {
+  return new Intl.NumberFormat(LANGUAGES[options.language].locale, { maximumFractionDigits: 1 }).format(amount / RIALS_PER[options.unit])
+}

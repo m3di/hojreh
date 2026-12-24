@@ -140,11 +140,17 @@ export interface PublicIssue {
   path: string
   code: string
   message: string
+  /** From `.refine(…, { params: { reason } })`: has a text in the panel, `errors.reason.<reason>`. */
+  reason?: string
 }
 
 /** Zod's issues in a short, stable form. Rejected values are left out, since one could be a secret. */
 export function publicIssues(error: z.core.$ZodError): PublicIssue[] {
-  return error.issues.map(({ path, code, message }) => ({ path: path.join('.'), code: code ?? 'custom', message }))
+  return error.issues.map((issue) => {
+    const { path, code, message } = issue
+    const reason = code === 'custom' ? issue.params?.reason : undefined
+    return { path: path.join('.'), code: code ?? 'custom', message, ...typeof reason === 'string' ? { reason } : {} }
+  })
 }
 
 export async function writeAudit(

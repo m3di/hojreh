@@ -33,6 +33,7 @@ export function describeDriver(driver: DriverDefinition) {
     name: driver.name,
     capabilities: driver.capabilities as string[],
     testOnly: driver.testOnly ?? false,
+    alwaysOn: driver.alwaysOn ?? false,
     settingsSchema: z.toJSONSchema(driver.settings, { io: 'input' }),
     secretFields: secretFieldNames(driver),
   }
@@ -40,7 +41,7 @@ export function describeDriver(driver: DriverDefinition) {
 
 /**
  * A configured driver, ready to use, with its secrets decrypted. Null when it is unknown, disabled or
- * not fully configured. The local storage driver needs no configuration.
+ * not fully configured. A driver that is `alwaysOn` needs no row.
  */
 export async function loadDriver<Kind extends DriverKind>(
   db: Database | Transaction,
@@ -52,7 +53,7 @@ export async function loadDriver<Kind extends DriverKind>(
   if (!driver) return null
   const [row] = await db.select().from(driverSettings)
     .where(and(eq(driverSettings.kind, kind), eq(driverSettings.driver, id)))
-  if (!row?.enabled && driver !== (localStorage as unknown)) return null
+  if (!row?.enabled && !driver.alwaysOn) return null
 
   const values: Record<string, unknown> = { ...row?.settings }
   const names = new Map(secretFieldNames(driver).map(field => [secretName(driver, field), field]))

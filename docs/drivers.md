@@ -3,6 +3,7 @@
 Outside services sit behind one interface per kind. A driver is one folder that contains:
 
 - **a manifest:** id, name, capabilities and a settings schema, with secret fields marked
+  (`alwaysOn` for one that works without settings and cannot be turned off, `testOnly` for one that is not for real sales)
 - **the implementation** of its kind's interface
 - **a pass of the shared contract tests** for that kind
 

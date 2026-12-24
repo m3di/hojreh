@@ -1,7 +1,9 @@
 import { inArray, or, sql } from 'drizzle-orm'
-import { toReference } from '../../../shared/references'
+import { parseReference, toReference } from '../../../shared/references'
+import type { ReferencePrefix } from '../../../shared/references'
 import type { Language } from '../../../shared/languages'
 import { pickTranslation } from '../../../shared/translated'
+import type { Translated } from '../../../shared/translated'
 import { media } from '../../db/schema'
 import type { OperationContext, ReviewContext } from '../define'
 import { OperationError } from '../errors'
@@ -120,4 +122,18 @@ export async function mediaUsage(ctx: ReviewContext, id: number): Promise<string
     union select 'settings' from settings where jsonb_path_exists(doc, ${path})
     order by 1 limit 50`)
   return rows.map(row => row.used_by)
+}
+
+/** What the places in `mediaUsage` are called, and which product a variant belongs to, so that a person can go there. */
+export async function describeUsage(ctx: ReviewContext, usedBy: string[]) {
+  const ids = (prefix: ReferencePrefix) => usedBy.flatMap(reference => parseReference(prefix, reference) ?? [])
+  const list = (prefix: ReferencePrefix) => sql.join([0, ...ids(prefix)].map(id => sql`${id}`), sql`, `)
+  const { rows } = await ctx.db.execute<{ reference: string, product: string | null, title: Translated }>(sql`
+    select 'P-' || id as reference, 'P-' || id as product, title from products where id in (${list('P')})
+    union all select 'V-' || v.id, 'P-' || p.id, p.title from variants v join products p on p.id = v.product_id where v.id in (${list('V')})
+    union all select 'C-' || id, null, name from categories where id in (${list('C')})`)
+  return usedBy.map((reference) => {
+    const row = rows.find(item => item.reference === reference)
+    return { reference, product: row?.product ?? null, title: row?.title ?? null }
+  })
 }

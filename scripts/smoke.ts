@@ -168,7 +168,7 @@ try {
   // Only the cookie, as when a browser opens the address directly: there is no Origin header.
   const panel = await page('/panel', { cookie })
   assert.equal(panel.status, 200)
-  assert.match(mainText(panel.html), /پوسته.*ذخیره.*آخرین تغییرها.*staff\.create-first-owner/)
+  assert.match(mainText(panel.html), /قدم\u200Cهای نخست.*آخرین تغییرها.*راه\u200Cاندازی فروشگاه/)
   await sql('alter table audit_log rename to audit_log_away')
   assert.match(mainText((await page('/panel', { cookie })).html), /مشکلی در سرور.*تلاش دوباره/)
   await sql('alter table audit_log_away rename to audit_log')
@@ -204,6 +204,53 @@ try {
     assert.deepEqual([file.status, file.headers.get('content-type')], [200, 'image/webp'])
   }
   step('processes uploaded images and loads the sample products')
+
+  const product = await operation('catalog.get-product', { product: sample.ref })
+  const { result } = product.body
+  const saved = await operation('catalog.save-product', { product: sample.ref, expectedRevision: result.revision, title: { en: 'Renamed' } })
+  assert.equal(saved.body.result.title.en, 'Renamed')
+  const late = await operation('catalog.save-product', { product: sample.ref, expectedRevision: result.revision, title: { en: 'Late' } })
+  assert.deepEqual([late.status, late.body.error.details.reason], [409, 'stale_revision'])
+  const pages = [
+    '', '/products', '/products/new', `/products/${sample.ref}`, '/products/prices', '/categories', '/categories/new', '/stock', '/media', '/theme', '/theme/style',
+    '/theme/layout', '/theme/home', '/theme/home/about', '/theme/home/new?type=rich-text', '/theme/versions', '/settings', '/staff', '/drivers', '/account',
+    '/approvals', '/connections', '/activity',
+  ]
+  for (const language of ['fa', 'en']) {
+    for (const path of pages) {
+      const { status, html } = await page(`/panel${path}`, { cookie: `${cookie}; hojreh-panel-language=${language}` })
+      assert.equal(status, 200, path)
+      // A key instead of its text, a value that is not there, or the message of a page that could not load.
+      assert.doesNotMatch(mainText(html), /\b(?:panel|errors)\.[a-z]+\.|undefined|NaN|\[object|تلاش دوباره|Try again/, `${language} ${path}`)
+    }
+  }
+  step('every page of the panel opens in both languages, and a product is saved without losing changes')
+
+  const helper = { name: 'Helper', email: 'helper@example.com', password: randomBytes(12).toString('hex') }
+  const { id } = (await operation('staff.create', { ...helper, role: 'editor' })).body.result
+  const mine = cookie
+  const signIn = async (password: string) => {
+    // Another browser: signing in ends the session whose cookie comes along.
+    cookie = ''
+    const response = await post('/api/auth/login', { email: helper.email, password })
+    if (response.status === 200) cookie = response.setCookie.split(';')[0]!
+    return response.status
+  }
+  assert.equal(await signIn(helper.password), 200)
+  assert.equal((await operation('staff.update', { staff: id, role: 'owner' })).status, 403)
+  assert.equal((await operation('drivers.list', {})).status, 403)
+  const next = randomBytes(12).toString('hex')
+  assert.equal((await operation('account.change-password', { current: helper.password, next })).status, 200)
+  assert.deepEqual([await signIn(helper.password), await signIn(next)], [401, 200])
+  const theirs = cookie
+  cookie = mine
+  assert.equal((await operation('staff.set-disabled', { staff: id, disabled: true })).status, 200)
+  cookie = theirs
+  assert.equal((await operation('settings.get', {})).status, 401)
+  cookie = mine
+  for (const secret of [helper.password, next]) assert(!log.includes(secret))
+  step('a new person signs in, changes the password, gains no rights and is out once the account is closed')
+
   const provider = new TestOAuthProvider()
   const agentTransport = () => new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { authProvider: provider })
   const signingIn = agentTransport()
@@ -261,11 +308,11 @@ try {
   assert.equal((await useTool('approvals_approve', { reference: asking.reference })).error.code, 'not_available')
   assert(!menuFirst((await page('/en')).html))
   const approvalsPage = mainText((await page('/panel/approvals', { cookie })).html)
-  assert(approvalsPage.includes(asking.reference) && approvalsPage.includes('before-brand'), 'the panel shows what would change')
+  assert(approvalsPage.includes(asking.reference) && approvalsPage.includes('پیش از نام فروشگاه'), 'the panel shows what would change')
   assert.equal((await operation('approvals.approve', { reference: asking.reference })).body.result.status, 'approved')
   assert(menuFirst((await page('/en')).html), 'the approved header is live')
   assert.equal((await useTool('approvals_get', { reference: asking.reference })).status, 'approved')
-  assert.match(mainText((await page('/panel/activity', { cookie })).html), /approvals\.approve/)
+  assert.match(mainText((await page('/panel/activity', { cookie })).html), /تأیید درخواست/)
   step('the header goes live after a person approves')
 
   await stop()

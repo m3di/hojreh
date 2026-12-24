@@ -14,5 +14,6 @@
     "noEmit": true,
     "paths": { "#shared/*": ["./shared/*"] }
   },
-  "include": ["scripts", "tests", "vitest.config.ts"]
+  "include": ["scripts", "tests", "vitest.config.ts"],
+  "exclude": ["tests/app"]
 }

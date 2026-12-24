@@ -5,5 +5,7 @@ export const corePermissions = {
   'settings.write': ['manager'],
   'audit.read': ['manager'],
   'drivers.manage': [],
+  /** One's own name, password and sessions. */
+  'account.manage': ['manager', 'editor'],
   'staff.manage': [],
 } as const satisfies PermissionList

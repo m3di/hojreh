@@ -27,3 +27,9 @@ export function localizeDigits(text: string, language: Language): string {
   if (language !== 'fa') return text
   return text.replace(/\d/g, digit => String.fromCharCode(PERSIAN_ZERO + Number(digit)))
 }
+
+/** Reads a number that may have a fraction, such as `12.5` or `۱۲٫۵`. Null when the text is not exactly one number. */
+export function parseDecimal(text: string): number | null {
+  const ascii = normalizeDigits(text).trim().replace(/[٫/]/, '.').replace(/^[−–]/, '-')
+  return /^-?\d{1,15}(?:\.\d{1,6})?$/.test(ascii) ? Number(ascii) : null
+}

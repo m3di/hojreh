@@ -11,6 +11,10 @@ export default defineNuxtConfig({
   nitro: {
     serverAssets: [{ baseName: 'migrations', dir: './db/migrations' }],
   },
-  typescript: { strict: true },
+  typescript: {
+    strict: true,
+    // These import from the app, so they need its aliases and types.
+    tsConfig: { include: ['../tests/app/**/*'] },
+  },
   telemetry: false,
 })

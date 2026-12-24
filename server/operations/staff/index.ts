@@ -1,26 +1,31 @@
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { ROLES } from '../../../shared/permissions'
 import type { Role } from '../../../shared/permissions'
 import { secretField } from '../../../shared/private-fields'
+import { endConnection } from '../../auth/connections'
 import { hashPassword } from '../../auth/password'
-import { installation, staff } from '../../db/schema'
+import { installation, mcpConnections, staff } from '../../db/schema'
+import { actorLabel, staffIdOf } from '../actor'
 import { defineOperation } from '../define'
 import type { OperationContext } from '../define'
 import { OperationError } from '../errors'
+import { accountOperations, endSessions } from './account'
 
-const account = z.strictObject({
-  name: z.string().trim().min(1).max(100),
-  email: z.email().max(200).transform(value => value.toLowerCase()),
-  password: secretField('At least 12 characters', { min: 12, max: 200 }),
-})
+const nameField = z.string().trim().min(1).max(100)
+const emailField = z.email().max(200).transform(value => value.toLowerCase())
+const newPassword = secretField('At least 12 characters', { min: 12, max: 200 })
+
+const account = z.strictObject({ name: nameField, email: emailField, password: newPassword })
+
+const emailTaken = () => new OperationError('conflict', 'Someone already uses this email', { reason: 'email_taken' })
 
 async function insertStaff(ctx: OperationContext, input: z.output<typeof account>, role: Role) {
   const [created] = await ctx.db.insert(staff)
     .values({ name: input.name, email: input.email, role, passwordHash: await hashPassword(input.password) })
     .onConflictDoNothing()
     .returning({ id: staff.id, name: staff.name, email: staff.email, role: staff.role })
-  if (!created) throw new OperationError('conflict', 'Someone already uses this email')
+  if (!created) throw emailTaken()
   ctx.audit({ target: `staff/${created.id}`, after: created })
   return created
 }
@@ -64,4 +69,107 @@ export const listStaff = defineOperation({
   }).from(staff).orderBy(staff.createdAt),
 })
 
-export const staffOperations = [createStaff, createFirstOwner, listStaff] as const
+type StaffRow = typeof staff.$inferSelect
+
+const staffField = z.uuid().describe('Id of the account, from staff.list')
+
+const view = ({ id, name, email, role, disabledAt }: StaffRow) => ({ id, name, email, role, disabled: disabledAt !== null })
+
+/**
+ * Reads an account for changing it. The owners are locked first, always all of them and in one order, so two
+ * owners who remove each other at the same moment wait here and the second finds what the first did.
+ */
+async function lockAccount(ctx: OperationContext, id: string) {
+  const owners = await ctx.db.select({ id: staff.id }).from(staff)
+    .where(and(eq(staff.role, 'owner'), isNull(staff.disabledAt))).orderBy(staff.id).for('update')
+  const [row] = await ctx.db.select().from(staff).where(eq(staff.id, id)).for('update')
+  if (!row) throw new OperationError('not_found', 'There is no such account')
+  // Whoever asks may have lost the role while waiting for the lock.
+  if (ctx.actor.type === 'staff' && !owners.some(owner => owner.id === staffIdOf(ctx.actor))) {
+    throw new OperationError('forbidden', 'Only an owner manages accounts')
+  }
+  return { row, isLastOwner: owners.length === 1 && owners[0]!.id === id }
+}
+
+function refuseOwn(ctx: OperationContext, id: string, what: string) {
+  if (staffIdOf(ctx.actor) === id) throw new OperationError('forbidden', `Nobody can ${what}. Another owner has to do it`, { reason: 'own_account' })
+}
+
+const lastOwner = () => new OperationError('conflict', 'This is the only owner. Make somebody else an owner first', { reason: 'last_owner' })
+
+export const updateStaff = defineOperation({
+  name: 'staff.update',
+  description: 'Changes the name, email or role of an account. Nobody changes their own role, and one owner always remains.',
+  kind: 'write',
+  input: z.strictObject({
+    staff: staffField, name: nameField.optional(), email: emailField.optional(), role: z.enum(ROLES).optional(),
+  }),
+  permission: 'staff.manage',
+  risk: 'never',
+  async run(ctx, { staff: id, name, email, role }) {
+    const { row, isLastOwner } = await lockAccount(ctx, id)
+    if (role && role !== row.role) {
+      refuseOwn(ctx, id, 'change their own role')
+      if (isLastOwner) throw lastOwner()
+    }
+    if (email && email !== row.email) {
+      const [other] = await ctx.db.select({ id: staff.id }).from(staff).where(and(sql`lower(${staff.email}) = ${email}`, ne(staff.id, id)))
+      if (other) throw emailTaken()
+    }
+    const [after] = await ctx.db.update(staff).set({
+      name: name ?? row.name, email: email ?? row.email, role: role ?? row.role,
+    }).where(eq(staff.id, id)).returning()
+    ctx.audit({ target: `staff/${id}`, before: view(row), after: view(after!) })
+    return view(after!)
+  },
+})
+
+export const setStaffDisabled = defineOperation({
+  name: 'staff.set-disabled',
+  description: 'Closes an account, which signs it out and ends its agents at once, or opens it again.',
+  kind: 'write',
+  input: z.strictObject({ staff: staffField, disabled: z.boolean() }),
+  permission: 'staff.manage',
+  risk: 'never',
+  async run(ctx, { staff: id, disabled }) {
+    const { row, isLastOwner } = await lockAccount(ctx, id)
+    let connectionsEnded = 0
+    if (disabled) {
+      refuseOwn(ctx, id, 'close their own account')
+      if (isLastOwner) throw lastOwner()
+      await endSessions(ctx, id)
+      // For good, or an agent would be back unnoticed when the account is opened again.
+      const active = await ctx.db.select({ id: mcpConnections.id }).from(mcpConnections)
+        .where(and(eq(mcpConnections.staffId, id), isNull(mcpConnections.revokedAt))).orderBy(mcpConnections.id)
+      for (const connection of active) {
+        if (await endConnection(ctx.db, connection.id, { now: ctx.now, label: actorLabel(ctx.actor) })) connectionsEnded++
+      }
+    }
+    const [after] = await ctx.db.update(staff).set({ disabledAt: disabled ? row.disabledAt ?? ctx.now : null }).where(eq(staff.id, id)).returning()
+    ctx.audit({ target: `staff/${id}`, before: view(row), after: { ...view(after!), ...connectionsEnded ? { connectionsEnded } : {} } })
+    return { ...view(after!), connectionsEnded }
+  },
+})
+
+export const resetStaffPassword = defineOperation({
+  name: 'staff.reset-password',
+  description: 'Gives an account a new password and signs it out everywhere. For one\'s own, use account.change-password.',
+  kind: 'write',
+  input: z.strictObject({ staff: staffField, password: newPassword }),
+  permission: 'staff.manage',
+  risk: 'never',
+  prepare: (_ctx, { password }) => hashPassword(password),
+  async run(ctx, { staff: id }, passwordHash) {
+    // This asks for no present password, so for one's own account an unlocked screen would be enough.
+    refuseOwn(ctx, id, 'reset their own password')
+    const { row } = await lockAccount(ctx, id)
+    await ctx.db.update(staff).set({ passwordHash }).where(eq(staff.id, id))
+    const sessionsEnded = await endSessions(ctx, id)
+    ctx.audit({ target: `staff/${id}`, after: { passwordReset: true, sessionsEnded } })
+    return { ...view(row), sessionsEnded }
+  },
+})
+
+export const staffOperations = [
+  createStaff, createFirstOwner, listStaff, updateStaff, setStaffDisabled, resetStaffPassword, ...accountOperations,
+] as const

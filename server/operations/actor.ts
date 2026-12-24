@@ -3,7 +3,7 @@ import type { Permission, Role } from '../../shared/permissions'
 
 /** Who is asking. Built from a verified session or token, never from input. */
 export type Actor
-  = | { type: 'staff', staffId: string, name: string, role: Role }
+  = | { type: 'staff', staffId: string, name: string, role: Role, /** Hash of the session's token. */ session?: string }
     | { type: 'mcp', connectionId: string, client: string, staffId: string, name: string, role: Role, scopes: ReadonlySet<Permission> }
     /** Someone on the storefront. May run only `public` operations. */
     | { type: 'visitor' }

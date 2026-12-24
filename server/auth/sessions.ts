@@ -51,7 +51,7 @@ export async function readSession(db: Database, token: string): Promise<StaffAct
   if (now - row.lastSeenAt.getTime() > TOUCH_EVERY) {
     await db.update(sessions).set({ lastSeenAt: new Date(now) }).where(eq(sessions.tokenHash, tokenHash))
   }
-  return { type: 'staff', staffId: row.staffId, name: row.name, role: row.role }
+  return { type: 'staff', staffId: row.staffId, name: row.name, role: row.role, session: tokenHash }
 }
 
 export async function deleteSession(db: Database, token: string): Promise<void> {

@@ -36,7 +36,9 @@ in the same change.
 | `shared/` | Code for server and browser: theme, palette, settings, money, digits, `permissions/<area>.ts` |
 | `app/` | Vue app. `pages/[lang]/` is the storefront, `pages/panel/` the panel, `sections/<type>/` page sections |
 | `app/navigation/<area>.ts` | Links in the panel's menu |
+| `app/forms/` | Forms made from JSON schemas, and the logic of the product form, free of Vue |
 | `i18n/<language>/{shop,panel}/<area>.json` | Interface text. Panel text is never sent to the storefront |
+| `tests/app/` | Tests of the panel's logic and texts, typechecked with the app |
 | `tests/contracts/` | What every driver of a kind must pass |
 
 Shared lists are split by area, so parallel work stays in separate files: `core`, `theme` (with content),
@@ -49,16 +51,22 @@ Shared lists are split by area, so parallel work stays in separate files: `core`
   data with `personalField()`; name things with `referenceField('P')` and `toReference()`; use `ctx.markSecret()` and `ctx.markPersonal()` for values that are not in the input.
   Every operation that is not `never` is also an MCP tool: write its description for an agent, and set
   `destructive: false` on a write that loses nothing. An `approval` operation declares
-  `review()`, has a name in `pages/panel/approvals.vue` and a case in `tests/server/approval-contract.test.ts`.
+  `review()` and has a case in `tests/server/approval-contract.test.ts`.
+  Every write has a name for people as `panel.operation.<name>`, and every `details.reason` or zod `params.reason` a text as
+  `errors.reason.<reason>`. `tests/app/texts.test.ts` finds missing ones.
 - **A table or column:** a new file `server/db/migrations/YYYYMMDDHHMM_what.sql`, and the same in
   `schema/<area>.ts`. Never edit a migration that was released.
 - **A setting or theme option:** a key with a default. Renaming or removing one needs a new document version
   and a step in `migrations` (`shared/documents.ts`).
 - **A permission:** in `shared/permissions/<area>.ts`, with the roles that have it besides the owner, and its name
   for the consent page as `panel.scope.<permission>`.
+- **A text for an option:** the panel draws the forms of sections, theme options and drivers from their schemas
+  (`app/forms/`). Name fields as `panel.field.<key>`, choices as `panel.option.<key>.<value>` and sections as
+  `panel.section.<type>` with `.text`. `app/composables/useFieldText.ts` tells how to name one place only.
 - **A section:** a folder in `app/sections/`, listed in `areas/content.ts` or `areas/catalog.ts` and in the
   `.components.ts` file beside it.
-- **A panel page:** `app/pages/panel/…`, with a link in `app/navigation/<area>.ts`.
+- **A panel page:** `app/pages/panel/…`, with a link in `app/navigation/<area>.ts`. Forms use `useEditor`, which handles
+  unsaved changes, conflicts and double submits. Give each page's `useAsyncData` its own key: pages overlap while one opens.
 - **A driver:** its folder, a line in `registry.ts`, and a test that calls the contract of its kind.
 - **An endpoint without cookies** (MCP, provider callbacks): list its path in `COOKIELESS` in
   `server/middleware/2.security.ts`, or cross-site protection refuses it.

@@ -1,0 +1,141 @@
+<script setup lang="ts">
+import type { OperationInput, OperationOutput } from '~~/server/operations'
+import type { Serialized } from '~/composables/useOperation'
+import { readForm } from '~/forms/fields'
+import type { JsonSchema } from '~/forms/fields'
+import { faultProblems, findFaults, startValue, toInput } from '~/forms/values'
+import type { Problem } from '~/utils/failure'
+
+/** The settings of one driver, from its own description. Secrets can be set and replaced here, and never read. */
+type Driver = Serialized<OperationOutput<'drivers.list'>>[number]
+const props = defineProps<{ driver: Driver }>()
+const { t, pick } = useLanguage()
+const operation = useOperation()
+const text = useFieldText()
+const { done } = useToast()
+const { confirm } = useConfirm()
+
+interface DriverForm { enabled: boolean, settings: Record<string, unknown>, secrets: Record<string, string> }
+const all = readForm(props.driver.settingsSchema as JsonSchema)
+const secretFields = all.fields.filter(field => props.driver.secretFields.includes(field.key))
+const form = { ...all, fields: all.fields.filter(field => !props.driver.secretFields.includes(field.key)) }
+const stored = ref(props.driver.secretsSet)
+const noSecrets = () => Object.fromEntries(secretFields.map(field => [field.key, '']))
+const scope = `driver.${props.driver.kind}.${props.driver.id}`
+
+const start = {
+  revision: 0,
+  doc: { enabled: props.driver.enabled, settings: { ...startValue(form) as object, ...props.driver.settings }, secrets: noSecrets() },
+}
+const { form: doc, original, dirty, busy, problem, problems, submit, discard } = useEditor<DriverForm>({
+  start,
+  // Drivers have no revision, so nothing is ever out of date.
+  load: async () => start,
+  clean: value => ({ ...value, settings: toInput(form, value.settings) as Record<string, unknown> }),
+  check: ({ enabled, settings, secrets }): Record<string, Problem> => ({
+    ...faultProblems(findFaults(form, toInput(form, settings)), 'settings'),
+    // It may be switched off half filled in, but not on.
+    ...enabled
+      ? Object.fromEntries(secretFields.filter(field => !field.optional && !secrets[field.key] && !stored.value.includes(field.key))
+          .map(field => [`secrets.${field.key}`, { key: 'errors.issue.required' as const }]))
+      : {},
+  }),
+  explain: error => Object.fromEntries(Object.entries(fieldProblems(error))
+    .map(([path, value]) => [`${props.driver.secretFields.includes(path) ? 'secrets' : 'settings'}.${path}`, value])),
+  async save(patch, _revision, value) {
+    const secrets = Object.fromEntries(Object.entries(value.secrets).filter(([, secret]) => secret))
+    const { kind, id } = props.driver
+    const saved = await operation('drivers.configure', {
+      kind, id, ...props.driver.alwaysOn ? {} : { enabled: value.enabled }, patch: { ...patch.settings as object, ...secrets },
+    } as OperationInput<'drivers.configure'>)
+    stored.value = [...new Set([...stored.value, ...Object.keys(secrets)])]
+    done('panel.drivers.saved', { name: pick(props.driver.name) })
+    return { doc: { ...value, settings: { ...value.settings, ...saved.settings }, secrets: noSecrets() }, revision: 0 }
+  },
+})
+
+async function save() {
+  if (props.driver.testOnly && doc.value.enabled && !original.value.enabled && !await confirm({
+    title: { key: 'panel.drivers.test.title', values: { name: pick(props.driver.name) } },
+    lines: [{ key: 'panel.drivers.test.text' }],
+    confirm: 'panel.drivers.test.confirm',
+    danger: true,
+  })) return
+  await submit()
+}
+</script>
+
+<template>
+  <form
+    class="card"
+    novalidate
+    @submit.prevent="save"
+  >
+    <div class="row">
+      <h3 class="grow">
+        <bdi>{{ pick(driver.name) }}</bdi>
+      </h3>
+      <span
+        v-if="driver.testOnly"
+        class="badge badge-bad"
+      >{{ t('panel.drivers.test') }}</span>
+      <span
+        class="badge"
+        :class="{ 'badge-good': original.enabled }"
+      >{{ t(original.enabled ? 'panel.drivers.on' : 'panel.drivers.off') }}</span>
+    </div>
+    <p
+      v-if="driver.alwaysOn && !all.fields.length"
+      class="muted"
+    >
+      {{ t('panel.drivers.nothing') }}
+    </p>
+    <PanelToggle
+      v-if="!driver.alwaysOn"
+      v-model="doc.enabled"
+      :label="t('panel.drivers.use')"
+    />
+    <PanelSchemaForm
+      v-model="doc.settings"
+      :form="form"
+      :scope="scope"
+      :problems="problems"
+      path="settings"
+    />
+    <PanelField
+      v-for="field in secretFields"
+      :key="field.key"
+      v-slot="{ field: bind }"
+      :label="text.label(field, scope)"
+      :hint="t(stored.includes(field.key) ? 'panel.drivers.secret.stored' : 'panel.drivers.secret.empty')"
+      :problem="problems[`secrets.${field.key}`]"
+    >
+      <input
+        v-bind="bind"
+        v-model="doc.secrets[field.key]"
+        type="password"
+        autocomplete="off"
+        dir="ltr"
+      >
+    </PanelField>
+    <template v-if="!driver.alwaysOn || all.fields.length">
+      <FormError :message="problem" />
+      <div class="row">
+        <button
+          class="button"
+          :disabled="busy || !dirty"
+        >
+          {{ busy ? t('panel.saving') : t('panel.save') }}
+        </button>
+        <button
+          v-if="dirty"
+          class="button button-quiet"
+          type="button"
+          @click="discard"
+        >
+          {{ t('panel.discard') }}
+        </button>
+      </div>
+    </template>
+  </form>
+</template>

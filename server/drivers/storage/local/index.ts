@@ -35,6 +35,7 @@ export const localStorage = defineDriver({
   id: 'local',
   name: { fa: 'دیسک سرور', en: 'Server disk' },
   capabilities: [],
+  alwaysOn: true,
   settings: z.strictObject({}),
   create(_settings, { uploadsDir }) {
     // `KEY` has no dots outside the extension, so a key cannot leave the folder.

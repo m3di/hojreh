@@ -1,10 +1,18 @@
+import type { MessageKey } from '~/utils/messages'
 import { catalogLinks } from './catalog'
-import { coreLinks } from './core'
+import { coreLinks, settingsLinks } from './core'
 import { mcpLinks } from './mcp'
 import { mediaLinks } from './media'
 import { ordersLinks } from './orders'
 import { paymentsLinks } from './payments'
 import { themeLinks } from './theme'
+import type { PanelLink } from './types'
 
 /** The panel's menu, in this order. Each area lists its own pages. */
-export const panelLinks = [...coreLinks, ...ordersLinks, ...catalogLinks, ...mediaLinks, ...themeLinks, ...paymentsLinks, ...mcpLinks]
+export const panelGroups: { id: string, label?: MessageKey, links: PanelLink[] }[] = [
+  { id: 'home', links: coreLinks },
+  { id: 'shop', label: 'panel.nav.shop', links: [...ordersLinks, ...catalogLinks, ...mediaLinks] },
+  { id: 'look', label: 'panel.nav.look', links: themeLinks },
+  { id: 'agents', label: 'panel.nav.agents', links: mcpLinks },
+  { id: 'manage', label: 'panel.nav.manage', links: [...settingsLinks, ...paymentsLinks] },
+]

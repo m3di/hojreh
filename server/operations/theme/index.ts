@@ -1,5 +1,6 @@
 import { desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { listChanges } from '../../../shared/changes'
 import { readDocument } from '../../../shared/documents'
 import { generatePalette } from '../../../shared/theme/palette'
 import { THEME_PARTS, themeDocument, themeJsonSchema } from '../../../shared/theme/schema'
@@ -48,6 +49,22 @@ export const getThemeDraft = defineOperation({
   run: async ctx => draftResult(await readDocumentRow(ctx, themeDraft, themeDocument)),
 })
 
+export const compareTheme = defineOperation({
+  name: 'theme.compare',
+  description: 'What publishing the draft would change on the live shop, as its old and new values. No changes means the draft is live already.',
+  kind: 'read',
+  input: noInput,
+  permission: 'theme.read',
+  risk: 'direct',
+  async run(ctx) {
+    const { doc, revision } = await readDocumentRow(ctx, themeDraft, themeDocument)
+    const live = await readPublishedTheme(ctx)
+    const changes = listChanges(live.theme, doc)
+    const at = (side: 'before' | 'after') => Object.fromEntries(changes.map(change => [change.path, change[side]]))
+    return { revision, liveVersion: live.version, count: changes.length, before: at('before'), after: at('after') }
+  },
+})
+
 export const updateThemeDraft = defineOperation({
   name: 'theme.update-draft',
   description: 'Changes any part of the theme draft, such as { style: { palette: { brand: "#1a6b5c" } } }. Visitors see nothing until it is published. For the header and for sections the smaller operations are easier.',
@@ -65,7 +82,7 @@ export const updateThemeDraft = defineOperation({
 async function planPublish(ctx: ReviewContext, { expectedRevision, note }: { expectedRevision?: number, note?: string }) {
   const draft = await readDocumentRow(ctx, themeDraft, themeDocument, { lock: true })
   if (expectedRevision !== undefined && expectedRevision !== draft.revision) {
-    throw new OperationError('conflict', 'The draft changed after it was reviewed', { expectedRevision, revision: draft.revision })
+    throw new OperationError('conflict', 'The draft changed after it was reviewed', { reason: 'stale_revision', expectedRevision, revision: draft.revision })
   }
   const live = await readPublishedTheme(ctx)
   const version = live.version + 1
@@ -144,6 +161,6 @@ export const discardThemeDraft = defineOperation({
 })
 
 export const themeOperations = [
-  describeTheme, getThemeDraft, updateThemeDraft, setHeader, addSection, updateSection, moveSection, removeSection,
+  describeTheme, getThemeDraft, compareTheme, updateThemeDraft, setHeader, addSection, updateSection, moveSection, removeSection,
   createPreview, publishTheme, listThemeVersions, restoreTheme, discardThemeDraft,
 ] as const

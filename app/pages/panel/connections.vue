@@ -6,6 +6,7 @@ definePageMeta({ layout: 'panel', middleware: 'staff' })
 
 const { t, date } = useLanguage()
 const operation = useOperation()
+const { confirm } = useConfirm()
 const { busy, problem, act } = useAction()
 useHead({ title: () => t('panel.connections.title') })
 
@@ -22,8 +23,13 @@ const create = () => act(async () => {
   await refresh()
 })
 
-function revoke(reference: string, name: string) {
-  if (!window.confirm(t('panel.connections.revoke.confirm', { name }))) return
+async function revoke(reference: string, name: string) {
+  if (!await confirm({
+    title: { key: 'panel.connections.revoke.label', values: { name } },
+    lines: [{ key: 'panel.connections.revoke.confirm', values: { name } }],
+    confirm: 'panel.connections.revoke',
+    danger: true,
+  })) return
   return act(async () => {
     await operation('connections.revoke', { reference })
     await refresh()
@@ -32,20 +38,15 @@ function revoke(reference: string, name: string) {
 </script>
 
 <template>
-  <div>
-    <h1>{{ t('panel.connections.title') }}</h1>
-    <template v-if="error || !data">
-      <FormError :message="failureMessage(error)" />
-      <button
-        class="button"
-        type="button"
-        @click="refresh()"
-      >
-        {{ t('panel.retry') }}
-      </button>
-    </template>
+  <div class="stack-wide">
+    <PanelHeader :title="t('panel.connections.title')" />
+    <PanelFailed
+      v-if="error || !data"
+      :error="error"
+      @retry="refresh()"
+    />
     <template v-else>
-      <section>
+      <section class="card">
         <h2>{{ t('panel.connections.guide.title') }}</h2>
         <p>{{ t('panel.connections.guide.intro') }}</p>
         <PanelCopyText
@@ -68,7 +69,7 @@ function revoke(reference: string, name: string) {
         <p>{{ t('panel.connections.guide.start') }}</p>
       </section>
 
-      <section>
+      <section class="card">
         <h2>{{ t('panel.connections.active') }}</h2>
         <FormError :message="problem" />
         <p v-if="!data.connections.length">
@@ -112,12 +113,12 @@ function revoke(reference: string, name: string) {
         </ul>
       </section>
 
-      <section>
+      <section class="card">
         <h2>{{ t('panel.connections.token.title') }}</h2>
         <p>{{ t('panel.connections.token.intro') }}</p>
         <div
           v-if="created"
-          class="created"
+          class="note note-good stack"
           role="status"
         >
           <p>{{ t('panel.connections.token.once') }}</p>
@@ -135,6 +136,7 @@ function revoke(reference: string, name: string) {
         </div>
         <form
           v-else
+          class="stack"
           @submit.prevent="create"
         >
           <label class="field">
@@ -172,19 +174,7 @@ function revoke(reference: string, name: string) {
 </template>
 
 <style scoped>
-section { margin-block-end: calc(var(--space) * 2.5); }
-.list { margin: 0; padding: 0; list-style: none; }
-.list > li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  justify-content: space-between;
-  gap: var(--space);
-  padding-block: var(--space);
-  border-block-end: 1px solid var(--color-border);
-}
+.panel .list > li { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 0.75rem; padding-block: 0.75rem; }
 .list > li > div { flex: 1 1 16rem; min-inline-size: 0; overflow-wrap: anywhere; }
 small { display: block; color: var(--color-text-muted); }
-summary { min-block-size: 44px; align-content: center; cursor: pointer; }
-.created { padding: var(--space); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface-raised); }
 </style>

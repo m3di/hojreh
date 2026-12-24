@@ -125,5 +125,7 @@ export interface DriverDefinition<Kind extends DriverKind = DriverKind, Shape ex
   settings: z.ZodObject<Shape>
   /** Only for trying things out: the panel must warn when it is enabled. */
   testOnly?: boolean
+  /** Works without being turned on, so the panel offers no switch. */
+  alwaysOn?: boolean
   create(settings: z.output<z.ZodObject<Shape>>, runtime: DriverRuntime): DriverKinds[Kind]['driver']
 }

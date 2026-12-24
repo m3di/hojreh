@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Permission } from '#shared/permissions'
+import type { Problem } from '~/utils/failure'
 import type { MessageKey } from '~/utils/messages'
 
 /** Where an app sends a person to let it in: the authorization endpoint of OAuth. */
@@ -19,9 +20,9 @@ const REASONS: Record<string, MessageKey> = {
   client_unreachable: 'panel.connect.error.unreachable',
   redirect_mismatch: 'panel.connect.error.redirect',
 }
-const failure = computed<MessageKey>(() => {
+const failure = computed<MessageKey | Problem>(() => {
   const { code, details } = apiFailure(error.value)
-  if (code !== 'invalid_input' && code !== 'not_found') return failureMessage(error.value)
+  if (code !== 'invalid_input' && code !== 'not_found') return describeFailure(error.value)
   return REASONS[String(details?.reason)] ?? 'panel.connect.error.request'
 })
 
@@ -36,7 +37,7 @@ const allow = () => act(async () => {
 </script>
 
 <template>
-  <div>
+  <div class="stack">
     <h1>{{ t('panel.connect.title') }}</h1>
     <template v-if="!data">
       <FormError :message="failure" />
@@ -44,6 +45,7 @@ const allow = () => act(async () => {
     </template>
     <form
       v-else
+      class="stack"
       @submit.prevent="allow"
     >
       <p>{{ t('panel.connect.asks', { app: data.client.name }) }}</p>

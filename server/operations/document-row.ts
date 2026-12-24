@@ -37,7 +37,7 @@ export async function writeDocumentRow<Schema extends z.ZodType>(
   const current = await readDocumentRow(ctx, table, definition, { lock: true })
   if (change.expectedRevision !== undefined && change.expectedRevision !== current.revision) {
     throw new OperationError('conflict', `${change.target} was changed in the meantime. Read it again and repeat the change.`, {
-      expectedRevision: change.expectedRevision, revision: current.revision,
+      reason: 'stale_revision', expectedRevision: change.expectedRevision, revision: current.revision,
     })
   }
   const parsed = definition.schema.safeParse(change.next(current.doc))

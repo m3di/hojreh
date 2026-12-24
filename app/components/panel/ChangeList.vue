@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { listChanges, looksLast, VALUE_LIMIT, visiblePart } from '#shared/changes'
+import { localizeDigits } from '#shared/digits'
 import type { Translated } from '#shared/translated'
-import type { MessageKey } from '~/utils/messages'
 
 /** What one or more operations changed, or would change, as a list of old and new values. */
 const props = defineProps<{
@@ -9,23 +9,34 @@ const props = defineProps<{
   /** What references are called. */
   titles?: Record<string, Translated>
 }>()
-const { t, pick, money } = useLanguage()
+const { t, pick, money, language } = useLanguage()
 const id = useId()
 
-/** Parts that have a name in the panel. Everything else is shown by its path. */
-const NAMES: Record<string, MessageKey> = {
-  'theme.style.palette.brand': 'panel.theme.brand',
-  'theme.style.mode': 'panel.theme.mode',
-  'theme.variants.header.height': 'panel.theme.height',
-  'theme.variants.header.menuButton': 'panel.theme.menuButton',
-  'theme.variants.header.categories': 'panel.changes.headerCategories',
-  'theme.variants.header.sticky': 'panel.changes.headerSticky',
-}
+const { targetName } = useActivityText()
+const { pathLabel, known, section } = useFieldText()
 
 function textOf(value: unknown, path: string): string {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'number' && /(?:^|\.)(?:price|compareAtPrice)$/.test(path)) return money({ amount: value, currency: 'IRR' })
-  return typeof value === 'string' ? value : JSON.stringify(value, null, 1)
+  if (typeof value === 'boolean') return t(value ? 'panel.yes' : 'panel.no')
+  if (typeof value === 'string') {
+    const key = path.split('.').at(-1)!
+    return key === 'type' ? section(value) : known(key, value) ?? value
+  }
+  return linesOf(value, path).join('\n') || '—'
+}
+
+/** A whole thing that was added or removed, one line for each value in it. Nothing in it is left out except what is empty. */
+function linesOf(value: object, path: string): string[] {
+  const isList = Array.isArray(value)
+  if (isList && value.every(item => typeof item !== 'object')) return value.map(item => textOf(item, path))
+  return Object.entries(value).flatMap(([key, item]) => {
+    // Its own name, which the row starts with.
+    if (key === 'id' && path.endsWith(`.${item}`)) return []
+    const name = isList ? localizeDigits(String(Number(key) + 1), language.value) : pathLabel(key)
+    if (typeof item !== 'object' || item === null) return item === null || item === '' ? [] : [`${name}: ${textOf(item, `${path}.${key}`)}`]
+    return linesOf(item, `${path}.${key}`).map(line => `${name} › ${line}`)
+  })
 }
 
 const expanded = ref(new Set<number>())
@@ -45,8 +56,7 @@ const groups = computed(() => props.changes.map(({ target, before, after }, inde
 }))
 
 const shown = (text: string, open: boolean) => open || text.length <= VALUE_LIMIT ? text : `${text.slice(0, VALUE_LIMIT)}…`
-/** JSON reads from left to right, whatever language is in it. */
-const direction = (value: unknown) => typeof value === 'object' && value !== null ? 'ltr' : 'auto'
+const isBlock = (value: unknown) => typeof value === 'object' && value !== null
 </script>
 
 <template>
@@ -56,7 +66,7 @@ const direction = (value: unknown) => typeof value === 'object' && value !== nul
       :key="index"
     >
       <h4 :id="`${id}-${index}`">
-        <bdi>{{ group.target }}</bdi>
+        <bdi>{{ targetName(group.target) }}</bdi>
         <template v-if="group.title">
           · <bdi>{{ pick(group.title) }}</bdi>
         </template>
@@ -93,13 +103,7 @@ const direction = (value: unknown) => typeof value === 'object' && value !== nul
           class="change"
         >
           <dt>
-            <template v-if="NAMES[row.path]">
-              {{ t(NAMES[row.path]!) }}
-            </template>
-            <bdi
-              v-else
-              dir="ltr"
-            >{{ row.path || group.target }}</bdi>
+            <bdi>{{ row.path ? pathLabel(row.path) : targetName(group.target) }}</bdi>
           </dt>
           <dd
             v-for="{ side, value, text } in row.values"
@@ -108,9 +112,9 @@ const direction = (value: unknown) => typeof value === 'object' && value !== nul
             <span class="label">{{ t(side === 'before' ? 'panel.changes.before' : 'panel.changes.after') }}</span>
             <component
               :is="side === 'before' ? 'del' : 'ins'"
-              :class="{ block: direction(value) === 'ltr' }"
+              :class="{ block: isBlock(value) }"
             >
-              <bdi :dir="direction(value)">{{ shown(text, group.open) }}</bdi>
+              <bdi dir="auto">{{ shown(text, group.open) }}</bdi>
             </component>
             <strong
               v-if="!group.open && text.length > VALUE_LIMIT"
@@ -139,7 +143,8 @@ del, ins { white-space: pre-wrap; }
 del { color: var(--color-text-muted); }
 ins { text-decoration: none; color: var(--color-success-text); }
 .block { display: block; }
-.block bdi { display: block; }
+/* Each line takes the direction of its own text. */
+.block bdi { display: block; unicode-bidi: plaintext; }
 .label { margin-inline-end: 0.25rem; color: var(--color-text-muted); font-size: 0.875rem; }
 .cut { color: var(--color-danger-text); }
 .hidden-part {

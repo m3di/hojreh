@@ -28,6 +28,11 @@ export async function loadPanelMessages(language: Language): Promise<void> {
   await Promise.all([loadMessages(language, 'panel'), loadMessages(language, 'shop')])
 }
 
+/** Whether a text exists, for keys that are put together from data such as the name of a section. */
+export function hasMessage(key: string): key is MessageKey {
+  return [...loaded.values()].some(messages => Object.hasOwn(messages, key))
+}
+
 /**
  * The text for a key, or the key itself when it is missing. `{name}` placeholders are filled in: numbers
  * in the language's digits, text isolated so that a Latin name or code cannot disturb a Persian sentence.

@@ -24,7 +24,7 @@ export const listDrivers = defineOperation({
       const row = rows.find(item => item.kind === driver.kind && item.driver === driver.id)
       return {
         ...describeDriver(driver),
-        enabled: row?.enabled ?? false,
+        enabled: driver.alwaysOn || (row?.enabled ?? false),
         settings: row?.settings ?? {},
         secretsSet: secretFieldNames(driver).filter(field => storedNames.has(secretName(driver, field))),
       }
