@@ -6,5 +6,6 @@ export const contentComponents: SectionComponents<typeof contentSections> = {
   'banner': defineAsyncComponent(() => import('../banner/BannerSection.vue')),
   'video-strip': defineAsyncComponent(() => import('../video-strip/VideoStrip.vue')),
   'trust-badges': defineAsyncComponent(() => import('../trust-badges/TrustBadges.vue')),
+  'questions': defineAsyncComponent(() => import('../questions/QuestionList.vue')),
   'rich-text': defineAsyncComponent(() => import('../rich-text/RichText.vue')),
 }

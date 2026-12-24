@@ -22,8 +22,14 @@ onMounted(() => { pieces.value = checkout.value.basket.count })
 usePageHead(() => ({ title: t('shop.checkout'), noindex: true }))
 
 const view = computed(() => basket.value ?? checkout.value.basket)
+/** The shop delivers to one province only: nobody has to look for it. */
+const onlyProvince = (country: string) => {
+  const list = checkout.value.countries.find(item => item.code === country)?.provinces
+  return list?.length === 1 ? list[0]!.id : ''
+}
+const home = checkout.value.countries[0]?.code ?? ''
 const form = reactive<Record<ContactField, string>>({
-  name: '', phone: '', country: checkout.value.countries[0]?.code ?? '', province: '', city: '', address: '', postalCode: '', note: '',
+  name: '', phone: '', country: home, province: onlyProvince(home), city: '', address: '', postalCode: '', note: '',
 })
 const delivery = ref('')
 const payment = ref('')
@@ -32,15 +38,21 @@ const deliveryText = useDeliveryText()
 const names = computed(() => new Intl.DisplayNames([language.value], { type: 'region' }))
 const countries = computed(() => checkout.value.countries.map(({ code }) => ({ value: code, label: names.value.of(code) ?? code })))
 const provinces = computed(() => checkout.value.countries.find(item => item.code === form.country)?.provinces?.map(({ id, name }) => ({ value: id, label: name })))
-watch(() => form.country, () => { form.province = '' })
+watch(() => form.country, (country) => { form.province = onlyProvince(country) })
 
 const placeKnown = computed(() => !!form.country && !!form.province.trim())
 const ways = computed(() => placeKnown.value ? view.value.delivery.filter(method => serves(method.regions, form.country, form.province)) : [])
 watch(ways, (list) => {
   if (!list.some(item => item.id === delivery.value)) delivery.value = list.length === 1 ? list[0]!.id : ''
-})
+}, { immediate: true })
 const shipping = computed(() => ways.value.find(item => item.id === delivery.value)?.price ?? null)
 const total = computed(() => shipping.value && { amount: view.value.goods.amount + shipping.value.amount, currency: shipping.value.currency })
+/** When the price of the delivery will be known. */
+const later = computed(() => {
+  if (shipping.value) return null
+  if (placeKnown.value) return ways.value.length ? t('shop.basket.delivery.laterWay') : null
+  return t(provinces.value ? 'shop.basket.delivery.later' : 'shop.basket.delivery.laterAddress')
+})
 const payments = computed(() => checkout.value.payment.filter(item => item.maxAmount === null || (total.value?.amount ?? 0) <= item.maxAmount))
 watch(payments, (list) => {
   if (!list.some(item => item.id === payment.value)) payment.value = list.length === 1 ? list[0]!.id : ''
@@ -341,7 +353,8 @@ const stopped = computed(() => !view.value.ordering.open || view.value.changed |
           :subtotal="view.subtotal"
           :discount="view.discount"
           :delivery="shipping"
-          :total="total"
+          :later="later"
+          :total="total ?? view.goods"
         />
         <p
           v-if="stopped"

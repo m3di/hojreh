@@ -2,7 +2,7 @@
 import type { MediaItem } from '~/composables/useUploads'
 
 /** A small still picture of an image or video. Its space is fixed, so a late picture moves nothing. */
-const props = defineProps<{ item: Pick<MediaItem, 'kind' | 'files' | 'poster' | 'placeholder' | 'alt'> | null | undefined, size?: 'small' | 'medium' | 'fill' }>()
+const props = defineProps<{ item: Pick<MediaItem, 'kind' | 'files' | 'poster' | 'placeholder' | 'alt'> & Partial<Pick<MediaItem, 'focus'>> | null | undefined, size?: 'small' | 'medium' | 'fill' }>()
 const { pick } = useLanguage()
 const url = computed(() => {
   const { item, size = 'small' } = props
@@ -25,6 +25,7 @@ const url = computed(() => {
       :alt="item ? pick(item.alt) : ''"
       loading="lazy"
       decoding="async"
+      :style="{ objectPosition: focusPosition(item?.focus ?? item?.poster?.focus) }"
     >
     <PanelIcon
       v-else

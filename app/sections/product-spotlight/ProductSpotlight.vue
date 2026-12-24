@@ -49,7 +49,9 @@ const group = useId()
           @focusin="near = true"
           @touchstart.passive="near = true"
         >
-          <legend>{{ data.optionName }}</legend>
+          <legend :class="{ 'visually-hidden': !data.optionName }">
+            {{ data.optionName || data.product.title }}
+          </legend>
           <label
             v-for="item in data.choices"
             :key="item.key"
@@ -73,7 +75,7 @@ const group = useId()
           <span aria-live="polite">
             <template v-if="(choice ?? data.product).availability === 'out'">{{ t('shop.stock.out') }}</template>
             <PriceText
-              v-else-if="choice"
+              v-else-if="choice?.price"
               :from="choice.price"
               :before="choice.compareAtPrice"
             />

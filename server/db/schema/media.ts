@@ -22,6 +22,8 @@ export const media = pgTable('media', {
   durationMs: integer('duration_ms'),
   placeholder: text('placeholder'),
   files: jsonb('files').$type<MediaFile[]>().notNull(),
+  /** In percent of the picture, from its top left corner. Null for the middle. */
+  focus: jsonb('focus').$type<{ x: number, y: number }>(),
   posterId: integer('poster_id').references((): AnyPgColumn => media.id),
   createdAt: at('created_at').notNull().defaultNow(),
 })

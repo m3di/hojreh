@@ -137,6 +137,8 @@ onBeforeUnmount(() => observer?.disconnect())
 }
 @media (max-width: 47.99rem) {
   .track { margin-inline: calc(-1 * clamp(1rem, 3vw, 2rem)); border-radius: 0; }
+  /* The name should follow on the first screen. Small units, so that nothing moves when the browser hides its bars. */
+  .track > li { max-block-size: 50svh; }
 }
 .thumbs { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-block-start: 0.75rem; }
 .thumbs button { position: relative; inline-size: 4rem; block-size: 4rem; overflow: hidden; padding: 0; border: 2px solid transparent; border-radius: min(var(--radius), 14px); background: var(--color-surface-sunken); cursor: pointer; transition: transform 150ms; }

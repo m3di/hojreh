@@ -293,6 +293,18 @@ try {
   assert.match(footer, /<footer[\s\S]*10 to 20[\s\S]*href="https:\/\/instagram.com\/sample.shop"[^>]*>Instagram/)
   step('the shop\'s own pages and the links to them appear when they are published')
 
+  const seal = { name: { en: 'Trust seal' }, link: 'https://seal.example/?id=1&amp;Code=x', imageAddress: 'https://seal.example/logo?id=1' }
+  const extras = { footerColumns: [{ title: { en: 'Help' }, links: [{ link: '/order', label: { en: 'My order' } }] }], footerSeals: [seal], productFacts: [{ icon: 'return', text: { en: 'Seven days to return' } }] }
+  assert.equal((await operation('theme.update-draft', { patch: { variants: extras } })).status, 200)
+  assert.equal((await operation('theme.publish', {})).status, 200)
+  const withSeal = (await page('/en')).html
+  assert.match(withSeal, /<a[^>]*referrerpolicy="origin"[^>]*rel="noopener"[^>]*href="https:\/\/seal\.example\/\?id=1&amp;Code=x"/)
+  assert.match(withSeal, /<img[^>]*referrerpolicy="origin"[^>]*src="https:\/\/seal\.example\/logo\?id=1"/)
+  assert.match(withSeal, /<footer[\s\S]*Help[\s\S]*My order/)
+  assert.doesNotMatch(withSeal, /Seven days to return/)
+  assert.match((await page('/en/product/big-clock')).html, /Seven days to return/)
+  step('own footer columns, a trust seal and facts on product pages appear once published')
+
   const scripts = (await page('/en')).html.match(/<(?:link|script)[^>]*(?:rel="modulepreload"|type="module" src)[^>]*>/g)!
   assert(scripts.length > 3 && scripts.every(tag => tag.includes('fetchpriority="low"')), 'scripts load after fonts and photos')
   const read = await operation('catalog.get-product', { product: sample.ref })
@@ -383,7 +395,7 @@ try {
   step('an agent sends a photo from its own computer, once for each address')
 
   assert.deepEqual((await useTool('theme_set_header', { menuButton: 'before-brand', height: 'compact' })).header,
-    { height: 'compact', menuButton: 'before-brand', menuLabel: false, categories: 'menu', sticky: true })
+    { height: 'compact', menuButton: 'before-brand', menuLabel: false, categories: 'menu', phoneMenuButton: true, modeButton: false, sticky: true })
   await useTool('theme_add_section', { page: 'home', type: 'rich-text', settings: { heading: { en: 'Only in the draft' } } })
   const { url: previewUrl } = await useTool('theme_preview', { language: 'en' })
   const menuFirst = (html: string) => /<header[^>]*data-menu="before-brand"/.test(html)

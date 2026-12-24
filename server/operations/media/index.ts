@@ -109,25 +109,28 @@ export const getMedia = defineOperation({
 
 export const updateMedia = defineOperation({
   name: 'media.update',
-  description: 'Changes the description, name or poster of an image or video. The file itself cannot be replaced: add a new one.',
+  description: 'Changes the description, name, focus or poster of an image or video. The file itself cannot be replaced: add a new one.',
   kind: 'write',
   input: z.strictObject({
     media: referenceField('M'),
     alt: translatedPatch(ALT_LENGTH).optional().describe('Only the languages you send change; null removes one'),
     name: z.string().trim().max(120).nullable().optional(),
     poster: referenceField('M', 'Image shown before a video plays; null removes it').nullable().optional(),
+    focus: z.strictObject({ x: z.int().min(0).max(100), y: z.int().min(0).max(100) }).nullable().optional()
+      .describe('The point that stays in view wherever the picture is cropped, in percent from its left and top edge. A face at the upper middle: { "x": 50, "y": 20 }. null for the middle'),
   }),
   permission: 'media.write',
   risk: 'direct',
-  async run(ctx, { media: id, alt, name, poster }) {
+  async run(ctx, { media: id, alt, name, poster, focus }) {
     const before = await getRow(ctx, id, true)
     if (poster) await requirePoster(ctx, before.kind, poster)
     const [after] = await ctx.db.update(media).set({
       alt: mergeTranslated(before.alt, alt),
       name: name === undefined ? before.name : name || null,
       posterId: poster === undefined ? before.posterId : poster,
+      focus: focus === undefined ? before.focus : focus,
     }).where(eq(media.id, id)).returning()
-    const state = (row: MediaRow) => ({ alt: row.alt, name: row.name, poster: row.posterId && toReference('M', row.posterId) })
+    const state = (row: MediaRow) => ({ alt: row.alt, name: row.name, poster: row.posterId && toReference('M', row.posterId), focus: row.focus })
     ctx.audit({ target: toReference('M', id), before: state(before), after: state(after!) })
     return viewOf(ctx, after!)
   },

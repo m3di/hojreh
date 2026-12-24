@@ -68,6 +68,9 @@ export function themeCss(style: ThemeStyle): string {
     `--color-night:${palette.dark['surface-sunken']}`,
     `--color-on-night:${palette.dark.text}`,
     ...nightButton(palette.dark),
+    // Paper for what is only drawn for a light ground, such as the seals of others.
+    `--color-day:${palette.light['surface-raised']}`,
+    `--color-on-day:${palette.light.text}`,
     `--shadow-raised:${raised}`,
     `--shadow-floating:${floating}`,
     `--image-ratio:${IMAGE_RATIO[style.imageRatio]}`,

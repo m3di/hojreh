@@ -148,6 +148,8 @@ export interface ProductCard {
   image: PublicImage | null
   /** Another view, for a hover or swipe. */
   secondImage: PublicImage | null
+  /** The day it was first published, such as 2026-12-24, for a mark on new ones. */
+  since: string | null
   /** Colors and other options with a swatch that are on sale. */
   swatches: { option: string, key: string, label: string, color: string }[]
 }
@@ -212,6 +214,7 @@ async function toCards(ctx: OperationContext, rows: (typeof products.$inferSelec
       variant: list.length === 1 ? toReference('V', list[0]!.id) : null,
       image: view.image(image ?? null),
       secondImage: view.image(second ?? null),
+      since: row.publishedAt?.toISOString().slice(0, 10) ?? null,
       swatches: offeredOptions(row.options, list).flatMap(option => option.values.flatMap(value =>
         value.swatch ? [{ option: option.key, key: value.key, label: text(value.label), color: value.swatch }] : [])),
     }

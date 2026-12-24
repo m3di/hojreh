@@ -14,6 +14,11 @@ const { language, t } = useLanguage()
 const photo = useTemplateRef('photo')
 const hovered = ref(false)
 const variant = computed(() => shop.value.variants.productCard)
+const round = computed(() => shop.value.variants.cardButton === 'round')
+/** Decided once on the server and handed to the browser, so that both draw the same. */
+const today = shop.value.variants.newBadgeDays ? useState('today', () => new Date().toISOString().slice(0, 10)) : null
+const isNew = computed(() => !!today && !!props.product.since
+  && (Date.parse(today.value) - Date.parse(props.product.since)) / 86_400_000 < shop.value.variants.newBadgeDays)
 const discount = computed(() => {
   const { compareAtPrice, price } = props.product
   return compareAtPrice ? Math.round((1 - price.from.amount / compareAtPrice.amount) * 100) : 0
@@ -30,6 +35,7 @@ onMounted(() => { if (photo.value) returnPhoto(props.product.ref, photo.value) }
     class="card"
     :data-variant="variant"
     :data-layout="layout ?? 'card'"
+    :data-button="shop.variants.cardButton"
     @pointerenter="enter"
   >
     <div
@@ -61,6 +67,10 @@ onMounted(() => { if (photo.value) returnPhoto(props.product.ref, photo.value) }
         v-else-if="discount > 0"
         class="badge sale"
       >{{ t('shop.price.discount', { percent: discount }) }}</span>
+      <span
+        v-else-if="isNew"
+        class="badge new"
+      >{{ t('shop.product.new') }}</span>
     </div>
     <div class="text">
       <h3>
@@ -77,28 +87,35 @@ onMounted(() => { if (photo.value) returnPhoto(props.product.ref, photo.value) }
         class="short"
       >{{ product.shortText }}</span>
       <SwatchDots :swatches="product.swatches" />
-      <PriceText
-        class="cost"
-        :from="product.price.from"
-        :to="product.price.to"
-        :before="product.compareAtPrice"
-      />
-      <div
-        v-if="product.availability !== 'out'"
-        class="action"
-      >
-        <AddToBasket
-          v-if="product.variant"
-          :variant="product.variant"
-          :title="product.title"
-          small
+      <div class="end">
+        <PriceText
+          class="cost"
+          :from="product.price.from"
+          :to="product.price.to"
+          :before="product.compareAtPrice"
         />
-        <!-- The card's own link leads there already, so this one is only for the eye. -->
-        <span
-          v-else
-          class="button button-quiet choose"
-          aria-hidden="true"
-        >{{ t('shop.basket.choose') }}</span>
+        <div
+          v-if="product.availability !== 'out'"
+          class="action"
+        >
+          <AddToBasket
+            v-if="product.variant"
+            :variant="product.variant"
+            :title="product.title"
+            :look="round ? 'round' : 'small'"
+          />
+          <!-- The card's own link leads there already, so this one is only for the eye. -->
+          <span
+            v-else-if="round"
+            class="round"
+            aria-hidden="true"
+          ><ShopIcon name="next" /></span>
+          <span
+            v-else
+            class="button button-quiet choose"
+            aria-hidden="true"
+          >{{ t('shop.basket.choose') }}</span>
+        </div>
       </div>
     </div>
   </article>
@@ -124,6 +141,13 @@ h3 a:focus-visible::after { outline: 2px solid var(--color-focus); outline-offse
 .action { margin-block-start: 0.4rem; }
 /* Above the link that covers the card. */
 .action .add { position: relative; z-index: 2; }
+/* Only the round button stands beside the price. */
+.card[data-button='full'] .end { display: contents; }
+.card[data-button='round'] .end { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; column-gap: 0.35rem; margin-block-start: auto; }
+.card[data-button='round'] .cost { flex: 1 1 0; min-inline-size: min-content; align-self: center; }
+.card[data-button='round'] .action { display: contents; }
+.card[data-layout='row'][data-button='round'] .end { flex: none; margin-block-start: 0; }
+.round { display: grid; place-items: center; flex: none; inline-size: 44px; block-size: 44px; border: 1px solid var(--color-border-control); border-radius: 50%; color: var(--color-text); }
 .choose { inline-size: 100%; font-size: 0.875rem; font-weight: 600; }
 
 .badge {
@@ -137,6 +161,7 @@ h3 a:focus-visible::after { outline: 2px solid var(--color-focus); outline-offse
   font-size: 0.8rem;
   font-weight: 700;
 }
+.badge.new { background: var(--color-accent); color: var(--color-on-accent); }
 .badge.sale { background: var(--color-sale); color: var(--color-on-sale); }
 
 .card[data-variant='framed'] { overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface-raised); box-shadow: var(--shadow-raised); }

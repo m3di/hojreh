@@ -59,8 +59,9 @@ export function mediaView(row: MediaRow, all?: Map<number, MediaRow>) {
     height: row.height,
     durationMs: row.durationMs,
     placeholder: row.placeholder,
+    focus: row.focus,
     files: row.files.map(({ key, ...file }) => ({ url: storage.publicUrl(key), ...file })),
-    poster: row.posterId === null ? null : { ref: toReference('M', row.posterId), url: poster ? storage.publicUrl(poster.files.at(-1)!.key) : null },
+    poster: row.posterId === null ? null : { ref: toReference('M', row.posterId), url: poster ? storage.publicUrl(poster.files.at(-1)!.key) : null, focus: row.focus ?? poster?.focus ?? null },
     createdAt: row.createdAt,
   }
 }
@@ -71,6 +72,8 @@ export interface PublicImage {
   width: number
   height: number
   placeholder: string | null
+  /** What a crop keeps in view, in percent from the top left corner. Left out for the middle. */
+  focus?: { x: number, y: number }
   /** Smallest first. Join them as `url widthw` for `srcset`; the last one suits `src`. */
   sources: { url: string, width: number, contentType: string }[]
 }
@@ -90,6 +93,7 @@ export function publicMedia(all: Map<number, MediaRow>, language: Language, fall
     alt: pickTranslation(row.alt, language, fallback),
     width: row.width!,
     height: row.height!,
+    ...row.focus && { focus: row.focus },
     sources: row.files.map(file => ({ url: storage.publicUrl(file.key), width: file.width ?? row.width!, contentType: file.contentType })),
   })
   function image(id: number | null): PublicImage | null {
@@ -100,7 +104,10 @@ export function publicMedia(all: Map<number, MediaRow>, language: Language, fall
     const row = all.get(id)
     if (!row) return null
     if (row.kind === 'image') return { kind: 'image', ...image(id)! }
-    return { kind: 'video', ...common(row), durationMs: row.durationMs, poster: image(row.posterId) }
+    const poster = image(row.posterId)
+    // One point for both, or the picture would jump when the video starts.
+    const focus = row.focus ?? poster?.focus
+    return { kind: 'video', ...common(row), ...focus && { focus }, durationMs: row.durationMs, poster: poster && { ...poster, ...focus && { focus } } }
   }
   return { image, item }
 }

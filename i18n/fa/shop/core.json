@@ -9,6 +9,7 @@
   "shop.mode.light": "روشن",
   "shop.mode.dark": "تیره",
   "shop.mode.system": "هماهنگ با دستگاه",
+  "shop.mode.switch": "جابه‌جایی بین روشن و تیره",
   "shop.error.notFound": "این صفحه پیدا نشد.",
   "shop.error.other": "مشکلی پیش آمد. کمی بعد دوباره امتحان کنید.",
   "shop.error.back": "بازگشت به خانه"

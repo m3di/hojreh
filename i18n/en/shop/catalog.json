@@ -14,6 +14,7 @@
   "shop.products.count": "Products: {count}",
   "shop.products.none": "There are no products in the shop yet.",
   "shop.product.see": "See this product",
+  "shop.product.new": "New",
   "shop.product.colors": "In {count} colors",
   "shop.product.photos": "Product photos",
   "shop.product.photo": "{title}, photo {number}",

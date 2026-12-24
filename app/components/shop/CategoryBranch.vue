@@ -39,6 +39,7 @@ function toggle(ref: string) {
               height="40"
               loading="lazy"
               decoding="async"
+              :style="{ objectPosition: focusPosition(item.focus) }"
             >
           </span>
           <span>{{ item.name }}</span>

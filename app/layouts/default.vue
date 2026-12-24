@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const shop = useShop()
 const { t } = useLanguage()
+const phoneBar = usePhoneBar()
 </script>
 
 <!-- What the theme changes beyond colors and sizes is read from the attributes in base.css. -->
@@ -9,7 +10,7 @@ const { t } = useLanguage()
     class="shop"
     :data-buttons="shop.style.buttons"
     :data-edge="shop.style.bandEdge"
-    :data-tabs="shop.variants.mobileBar === 'tabs'"
+    :data-tabs="phoneBar"
   >
     <a
       class="skip-link"

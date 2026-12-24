@@ -8,6 +8,7 @@ const route = useRoute()
 const { language, dir, t } = useLanguage()
 const { mode } = useDisplayMode()
 const menu = useMenu()
+const phoneBar = usePhoneBar()
 
 // Without shop data the failure came before anything was loaded, message files included.
 const ready = !!shop.value
@@ -29,7 +30,7 @@ const go = (redirect: string) => clearError({ redirect })
     :class="{ shop: inShop }"
     :data-buttons="ready ? shop.style.buttons : undefined"
     :data-edge="inShop ? shop.style.bandEdge : undefined"
-    :data-tabs="inShop && shop.variants.mobileBar === 'tabs'"
+    :data-tabs="inShop && phoneBar"
   >
     <ShopHeader v-if="inShop" />
     <main class="error-page">

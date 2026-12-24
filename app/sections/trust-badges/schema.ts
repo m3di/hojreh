@@ -1,9 +1,7 @@
 import { z } from 'zod'
-import { heading, tone } from '../../../shared/theme/parts'
+import { BADGE_ICONS, heading, tone } from '../../../shared/theme/parts'
 import { defineSection } from '../../../shared/theme/section'
 import { translatedText } from '../../../shared/translated'
-
-export const BADGE_ICONS = ['delivery', 'return', 'secure', 'payment', 'support', 'original', 'quality', 'gift', 'handmade', 'location', 'time'] as const
 
 export const trustBadges = defineSection({
   type: 'trust-badges',

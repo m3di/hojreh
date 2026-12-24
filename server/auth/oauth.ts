@@ -31,7 +31,7 @@ const YOUNG_CLIENT = 60 * MINUTE
 const MOST_CLIENTS = 5000
 
 /** Clients registered before `before` that no connection and no sign-in uses. */
-export const unusedClients = (db: Database, before: Date) => and(
+export const unusedClients = (db: Database | Transaction, before: Date) => and(
   lt(oauthClients.createdAt, before),
   notExists(db.select().from(mcpConnections).where(eq(mcpConnections.clientId, oauthClients.id))),
   notExists(db.select().from(oauthCodes).where(and(eq(oauthCodes.clientId, oauthClients.id), gt(oauthCodes.expiresAt, new Date())))),
@@ -263,20 +263,20 @@ export function createOAuth(db: Database, options: { url: string, fetchDocument?
    * Makes room for a new client, so that a flood neither fills the disk nor keeps others from registering: whoever sends
    * it pushes out their own. Returns false when every client is in use, which takes that many sign-ins of staff.
    */
-  async function makeRoom(now: number): Promise<boolean> {
-    const spare = await db.$count(oauthClients) - MAX_CLIENTS + 1
+  async function makeRoom(tx: Transaction, now: number): Promise<boolean> {
+    const spare = await tx.$count(oauthClients) - MAX_CLIENTS + 1
     if (spare <= 0) return true
-    const isUnused = (before: number) => unusedClients(db, new Date(before))
+    const isUnused = (before: number) => unusedClients(tx, new Date(before))
     // Never a young one: somebody may be signing in with it right now.
-    const oldest = db.select({ id: oauthClients.id }).from(oauthClients)
+    const oldest = tx.select({ id: oauthClients.id }).from(oauthClients)
       .where(isUnused(now - YOUNG_CLIENT)).orderBy(asc(oauthClients.createdAt)).limit(spare)
-    await db.delete(oauthClients).where(inArray(oauthClients.id, oldest))
-    const excess = await db.$count(oauthClients) - MOST_CLIENTS + 1
+    await tx.delete(oauthClients).where(inArray(oauthClients.id, oldest))
+    const excess = await tx.$count(oauthClients) - MOST_CLIENTS + 1
     if (excess <= 0) return true
-    const crowded = db.select({ id: oauthClients.id }).from(oauthClients).where(isUnused(now + MINUTE))
+    const crowded = tx.select({ id: oauthClients.id }).from(oauthClients).where(isUnused(now + MINUTE))
       .orderBy(desc(sql`count(*) over (partition by ${oauthClients.source})`), asc(oauthClients.createdAt)).limit(excess)
-    await db.delete(oauthClients).where(inArray(oauthClients.id, crowded))
-    return await db.$count(oauthClients) < MOST_CLIENTS
+    await tx.delete(oauthClients).where(inArray(oauthClients.id, crowded))
+    return await tx.$count(oauthClients) < MOST_CLIENTS
   }
 
   return {
@@ -354,12 +354,16 @@ export function createOAuth(db: Database, options: { url: string, fetchDocument?
       if (!redirectUris.every(isAllowedRedirect)) {
         throw new OAuthError('invalid_redirect_uri', 'redirect_uris must use https, or http on localhost, without a fragment')
       }
-      if (!await makeRoom(Date.now())) {
-        throw new OAuthError('temporarily_unavailable', 'Too many apps are registered. Use a personal token', 503)
-      }
       const id = newToken('client')
       const name = parsed.data.client_name || 'Unnamed app'
-      await db.insert(oauthClients).values({ id, name, redirectUris, source })
+      await db.transaction(async (tx) => {
+        // One at a time: two that make room at once would remove the same clients, and then both take the one free place.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hojreh oauth clients'))`)
+        if (!await makeRoom(tx, Date.now())) {
+          throw new OAuthError('temporarily_unavailable', 'Too many apps are registered. Use a personal token', 503)
+        }
+        await tx.insert(oauthClients).values({ id, name, redirectUris, source })
+      })
       return {
         client_id: id,
         client_id_issued_at: Math.floor(Date.now() / 1000),

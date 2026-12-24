@@ -70,6 +70,7 @@ usePageHead(() => {
               alt=""
               width="32"
               height="32"
+              :style="{ objectPosition: focusPosition(child.image.focus) }"
             >
             {{ child.name }}
           </ShopLink>

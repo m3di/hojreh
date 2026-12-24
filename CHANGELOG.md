@@ -30,6 +30,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 - Releases as an image for Intel, AMD and ARM, with a `compose.yaml` that includes HTTPS, and a guide in English and Persian
 - Backups with one command, a backup before every upgrade that changes the database, and a restore, also on a new server
 - The panel and agents can see the version and whether there is a newer one
+- A point to keep in view for each photo; round basket buttons and a mark for new products; photos to switch in the spotlight;
+  line drawings for categories; a button for light and dark; footer columns and trust seals; facts and texts on every product
+  page; a section with questions and answers; basket and checkout show a total from the start
 - Agents need approval to cut a price by more than half or to make a discount code worth more than half
 - Changing one's password also ends one's agents, unless unticked
 - Storefront: homepage sections, product lists with filters, category, product and search pages, a category menu,

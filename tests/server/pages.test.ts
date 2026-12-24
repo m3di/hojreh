@@ -11,14 +11,14 @@ import { createProduct, deleteProduct, listProducts, updateProduct } from '../..
 import { getMenu, getPublicCategory, getPublicProduct } from '../../server/operations/catalog/storefront'
 import type { RunOperation } from '../../server/operations/runner'
 import { createPage, deletePage, listPages, publishPage, unpublishPage, updatePage } from '../../server/operations/content'
-import { getMedia } from '../../server/operations/media'
-import { getPage, getShop } from '../../server/operations/storefront'
+import { getMedia, updateMedia } from '../../server/operations/media'
+import { getPage, getProductNotes, getShop } from '../../server/operations/storefront'
 import { getContentPage } from '../../server/operations/storefront/pages'
 import { getSitemap } from '../../server/operations/storefront/sitemap'
 import { getThemeDraft, updateThemeDraft } from '../../server/operations/theme'
 import { applyPreset } from '../../server/operations/theme/presets'
 import { addSection, setLinks, updateSection } from '../../server/operations/theme/draft'
-import { createPreview, getPreviewPage } from '../../server/operations/theme/preview'
+import { createPreview, getPreviewPage, getPreviewProductNotes } from '../../server/operations/theme/preview'
 import { sitemapIndex, sitemapXml } from '../../server/sitemap'
 import { link, LINK_PATTERN } from '../../shared/theme/parts'
 import { PRESET_IDS, THEME_PRESETS } from '../../shared/theme/presets'
@@ -57,7 +57,7 @@ describe('sections', () => {
     for (const language of ['fa', 'en'] as const) {
       const { sections } = await home(language)
       // A video needs an upload and a spotlight a product, which no sample can name.
-      expect(sections.map(section => section.type)).toEqual(expect.arrayContaining(['hero', 'banner', 'rich-text', 'category-tiles', 'product-row']))
+      expect(sections.map(section => section.type)).toEqual(expect.arrayContaining(['hero', 'banner', 'rich-text', 'questions', 'category-tiles', 'product-row']))
       expect(JSON.stringify(sections)).not.toMatch(/"stock"|"sellable"/)
     }
   })
@@ -161,14 +161,15 @@ describe('what leaves the server', () => {
       'banner': { heading: { en: 'x' }, buttons: buttons.slice(3) },
       'video-strip': { videos: [{ video: 'M-9999', product: product.ref, caption: { en: secret } }] },
       'rich-text': { body: { en: 'x' } },
+      'questions': { questions: [{ title: { en: 'x' }, body: { en: 'x' } }] },
       'trust-badges': { items: [{ icon: 'gift', title: { en: 'x' } }] },
-      'category-tiles': { categories: [category.ref, 'C-1'] },
+      'category-tiles': { categories: [category.ref, 'C-1'], icons: [{ category: category.ref, icon: 'cup' }] },
       'product-row': { source: 'chosen', category: category.ref, products: [product.ref, good.ref] },
       'product-spotlight': { product: good.ref, option: 'secret-launch' },
     }
     expect(Object.keys(settings).sort()).toEqual(definitions.map(item => item.type).sort())
     const list = definitions.map(({ type }) => ({ id: type, type, settings: settings[type]! }))
-    await live(list, { headerLinks: buttons, footerLinks: buttons.map(({ link }) => ({ link })) })
+    await live(list, { headerLinks: buttons, footerLinks: buttons.map(({ link }) => ({ link })), footerColumns: [{ title: { en: 'x' }, links: buttons }] })
     for (const language of ['fa', 'en'] as const) {
       const text = await seen(language)
       expect(text).not.toMatch(/secret/i)
@@ -210,6 +211,75 @@ describe('links of the header and footer', () => {
     for (const link of ['javascript:alert(1)', '//evil.example', 'http://example.com', 'T-9999']) {
       await expect(run(setLinks, { place: 'header', links: [{ link }] }, EDITOR)).rejects.toBeInstanceOf(Error)
     }
+  })
+})
+
+describe('options that a shop can switch on', () => {
+  it('own columns and seals reach the footer in the language of the visitor', async () => {
+    await live([], {
+      footerColumns: [{ title: { en: 'Help', fa: 'راهنما' }, links: [{ link: 'C-1' }] }, { title: { en: 'Empty' }, links: [{ link: 'C-9999' }] }],
+      footerSeals: [
+        { name: { en: 'Seal' }, link: 'https://seal.example/?id=1', imageAddress: 'https://seal.example/logo?id=1' },
+        { link: 'https://pay.example/a', image: 'M-1' }, { link: 'https://other.example/a', image: 'M-9999' },
+      ],
+    })
+    const shop = await run(getShop, {}, VISITOR)
+    expect(shop.links.en!.columns).toEqual([{ title: 'Help', links: [{ label: 'Home', href: '/en/category/home' }] }])
+    expect(shop.links.fa!.columns).toMatchObject([{ title: 'راهنما' }])
+    expect(shop.links.en!.seals).toEqual([
+      { name: 'Seal', link: 'https://seal.example/?id=1', image: 'https://seal.example/logo?id=1' },
+      { name: 'pay.example', link: 'https://pay.example/a', image: expect.stringContaining('/media/') },
+      { name: 'other.example', link: 'https://other.example/a', image: null },
+    ])
+    expect(shop.variants).not.toHaveProperty('footerSeals')
+    await expect(run(updateThemeDraft, { patch: { variants: { footerColumns: [{ links: [{ link: 'P-9999' }] }] } } }, EDITOR)).rejects.toMatchObject({ code: 'not_found' })
+  })
+
+  it('texts of product pages are asked for only where they are shown', async () => {
+    const notes = { productFacts: [{ icon: 'packaging', text: { en: 'Packed with care' } }], productBlocks: [{ title: { en: 'Returns' }, body: { en: 'Within a week' } }, { title: { en: 'No text' } }] }
+    await live([])
+    expect((await run(getShop, {}, VISITOR)).hasNotes).toBe(false)
+    await live([], notes)
+    const shop = await run(getShop, {}, VISITOR)
+    expect(shop.hasNotes).toBe(true)
+    expect(JSON.stringify(shop)).not.toContain('Packed with care')
+    expect(await run(getProductNotes, { language: 'en' }, VISITOR)).toEqual({ facts: [{ icon: 'packaging', text: 'Packed with care' }], blocks: [{ title: 'Returns', body: 'Within a week' }] })
+    await run(updateThemeDraft, { patch: { variants: { productFacts: [{ icon: 'gift', text: { en: 'Only drafted' } }] } } }, EDITOR)
+    expect(JSON.stringify(await run(getProductNotes, { language: 'en' }, VISITOR))).not.toContain('Only drafted')
+    const [row] = await db.select().from(staff)
+    const editor = { type: 'staff', staffId: row!.id, name: 'E', role: 'editor' } as const
+    const token = new URL((await run(createPreview, { language: 'en' }, editor)).url).searchParams.get('preview')!
+    expect((await run(getPreviewProductNotes, { token, language: 'en' }, VISITOR)).facts).toEqual([{ icon: 'gift', text: 'Only drafted' }])
+    await run(applyPreset, { preset: PRESET_IDS[0]! }, EDITOR)
+    expect((await run(getThemeDraft, {}, EDITOR)).theme.variants.productFacts).toHaveLength(1)
+  })
+
+  it('looks replace the options of a spotlight, and drawings the letter of a category without a photo', async () => {
+    const lamp = await productNamed('Table lamp')
+    const photos = lamp.image ? [lamp.image.ref, 'M-1'] : ['M-1', 'M-2']
+    const look = (en: string, image: string, color: string | null = null) => ({ label: { en }, image, color })
+    const spot = async (looks: object[]) => {
+      await live([{ id: 's', type: 'product-spotlight', settings: { product: lamp.ref, looks } }])
+      return (await home()).sections[0]!.data as { choices: { label: string }[], image: { ref: string } }
+    }
+    expect((await spot([look('Warm', photos[0]!, '#ffcc88'), look('Cold', photos[1]!), look('Gone', 'M-9999')])).choices)
+      .toMatchObject([{ label: 'Warm', swatch: '#ffcc88', price: null }, { label: 'Cold', swatch: null }])
+    expect(await spot([look('Cold', photos[1]!)])).toMatchObject({ choices: [], image: { ref: photos[1] } })
+
+    const bare = await run(createCategory, { name: { en: 'Bare' } }, EDITOR)
+    await live([{ id: 't', type: 'category-tiles', settings: { categories: [bare.ref, 'C-1'], icons: [{ category: bare.ref, icon: 'lamp' }] } }])
+    expect((await home()).sections[0]).toMatchObject({ data: { tiles: [{ name: 'Bare', icon: 'lamp' }, { icon: null }] } })
+    expect((await home()).sections[0]!.settings).not.toHaveProperty('icons')
+  })
+
+  it('the point to keep in view goes with a photo everywhere', async () => {
+    const lamp = (await run(getPublicProduct, { slug: 'table-lamp', language: 'en' }, VISITOR)) as { product: { media: { ref: string }[] } }
+    const { ref } = lamp.product.media[0]!
+    await run(updateMedia, { media: ref, focus: { x: 40, y: 10 } }, EDITOR)
+    await live([{ id: 'r', type: 'product-row', settings: {} }])
+    expect(JSON.stringify(await home())).toContain('"focus":{"x":40,"y":10}')
+    const after = (await run(getPublicProduct, { slug: 'table-lamp', language: 'en' }, VISITOR)) as typeof lamp
+    expect(after.product.media[0]).toMatchObject({ ref, focus: { x: 40, y: 10 } })
   })
 })
 

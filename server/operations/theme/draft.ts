@@ -34,7 +34,7 @@ export async function changeDraft(ctx: OperationContext, next: (current: Theme) 
   return saved
 }
 
-const { height, menuButton, menuLabel, categories, sticky } = headerOptions.shape
+const { height, menuButton, menuLabel, categories, phoneMenuButton, modeButton, sticky } = headerOptions.shape
 
 export const setHeader = defineOperation({
   ...base,
@@ -47,8 +47,10 @@ export const setHeader = defineOperation({
     menuButton: menuButton.unwrap().optional().describe('Where the button that opens the menu drawer sits. before-brand: before the shop name'),
     menuLabel: menuLabel.unwrap().optional(),
     categories: categories.unwrap().optional().describe('menu: in the drawer only. inline: always visible in the header row. strip: always visible in a row under the header'),
+    phoneMenuButton: phoneMenuButton.unwrap().optional(),
+    modeButton: modeButton.unwrap().optional(),
     sticky: sticky.unwrap().optional(),
-  }).refine(input => Object.keys(input).length > 0, 'Send at least one of height, menuButton, menuLabel, categories, sticky'),
+  }).refine(input => Object.keys(input).length > 0, 'Send at least one of height, menuButton, menuLabel, categories, phoneMenuButton, modeButton, sticky'),
   async run(ctx, input) {
     const { doc, revision } = await changeDraft(ctx, current => mergePatch(current, { variants: { header: input } }))
     return { revision, header: doc.variants.header }
@@ -59,7 +61,7 @@ export const setLinks = defineOperation({
   ...base,
   name: 'theme.set-links',
   description: 'Replaces the list of links in the header or in the footer of the theme draft. Their order is the order on the page; an empty list removes them. '
-    + 'Links to something deleted or not published are left out of the shop until it is there.',
+    + 'Links to something deleted or not published are left out of the shop until it is there. Columns with headings and trust seals are variants.footerColumns and variants.footerSeals of theme.update-draft.',
   destructive: false,
   input: z.strictObject({
     place: z.enum(['header', 'footer']).describe('header: at most 8. footer: at most 16'),

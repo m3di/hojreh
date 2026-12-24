@@ -56,6 +56,7 @@ onBeforeUnmount(() => observer?.disconnect())
       :width="video.width"
       :height="video.height"
       :aria-label="video.alt || undefined"
+      :style="{ objectPosition: focusPosition(video.focus) }"
       @play="playing = true"
       @pause="playing = false"
     >
