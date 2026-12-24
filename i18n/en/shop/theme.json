@@ -1,4 +1,6 @@
 {
   "shop.links": "Good to know",
+  "shop.contact": "Contact",
+  "shop.contact.phone": "Phone",
   "shop.preview.emptySection": "The section {reference} has nothing to show. Visitors do not see it."
 }

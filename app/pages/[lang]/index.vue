@@ -17,10 +17,10 @@ const titled = computed(() => sections.value[0]?.type === 'hero' && !!sections.v
 const absolute = useAbsolute()
 usePageHead(() => ({
   title: name.value,
-  description: (hero.value?.type === 'hero' && pick(hero.value.settings.text)) || pick(shop.value.variants.footerText),
+  description: (hero.value?.type === 'hero' && pick(hero.value.settings.text)) || pick(shop.value.settings.description) || pick(shop.value.variants.footerText),
   paths: Object.fromEntries(shop.value.settings.languages.enabled.map(code => [code, homePath(code)])),
   data: [
-    { '@type': 'Organization', 'name': name.value, 'url': absolute(homePath(language.value)) },
+    organizationData(shop.value.settings, pick, absolute(homePath(language.value))),
     {
       '@type': 'WebSite',
       'name': name.value,

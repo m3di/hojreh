@@ -25,6 +25,14 @@ export const LOW_STOCK = 3
 export const sellableStock = sql<number>`(variants.stock - coalesce((
   select sum(held.quantity) from stock_reservations held where held.variant_id = variants.id), 0))::int`
 
+/** How many of each variant are held for unfinished orders. They are still on the shelf, and part of the stock. */
+export async function heldStock(ctx: ReviewContext, variantIds: number[]): Promise<Map<number, number>> {
+  if (!variantIds.length) return new Map()
+  const rows = await ctx.db.select({ id: stockReservations.variantId, quantity: sql<number>`sum(${stockReservations.quantity})::int` })
+    .from(stockReservations).where(inArray(stockReservations.variantId, variantIds)).groupBy(stockReservations.variantId)
+  return new Map(rows.map(row => [row.id, row.quantity]))
+}
+
 export type Availability = 'in-stock' | 'low' | 'out'
 
 /** What visitors may know about stock. The exact number stays with staff. */
@@ -52,8 +60,7 @@ export async function moveStock(ctx: OperationContext, changes: StockChange[], r
   if (missing.length) throw new OperationError('not_found', `There is no variant ${missing.join(', ')}. catalog.get-product lists a product's variants.`, { missing })
 
   // Asked only now: a reservation made while this waited for the lock is not in the first answer.
-  const held = new Map((await ctx.db.select({ id: stockReservations.variantId, quantity: sql<number>`sum(${stockReservations.quantity})::int` })
-    .from(stockReservations).where(inArray(stockReservations.variantId, ids)).groupBy(stockReservations.variantId)).map(row => [row.id, row.quantity]))
+  const held = await heldStock(ctx, ids)
 
   // The same variant may come twice, such as in two lines of a basket: each change starts from the one before it.
   const current = new Map(rows.map(row => [row.id, row.stock]))
@@ -126,7 +133,7 @@ export const adjustStock = defineOperation({
 
 export const countStock = defineOperation({
   name: 'catalog.count-stock',
-  description: 'Corrects stock to what was counted on the shelf. Send the stock you saw in the shop too: if something was '
+  description: 'Corrects stock to what was counted on the shelf, with everything that is still there for unfinished orders. Send the stock you saw in the shop too: if something was '
     + 'sold or received since, the correction is refused instead of undoing it.',
   kind: 'write',
   input: z.strictObject({

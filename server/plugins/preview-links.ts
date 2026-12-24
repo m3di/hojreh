@@ -2,8 +2,8 @@ import type { H3Event } from 'h3'
 
 declare module 'h3' {
   interface H3EventContext {
-    /** The token of a preview link that was just opened. It is no longer in the address. */
-    previewLink?: string
+    /** A preview link that was just opened: its token, and the address without it, still encoded as `event.path` is not. */
+    previewLink?: { token: string, address: string }
   }
 }
 
@@ -18,8 +18,9 @@ function hidePreviewToken(event: H3Event): void {
   const token = values.get('preview')
   if (token === null) return
   values.delete('preview')
-  event.context.previewLink = token
-  event.node.req.url = values.size ? `${path}?${values}` : path
+  const address = values.size ? `${path}?${values}` : path
+  event.context.previewLink = { token, address }
+  event.node.req.url = address
 }
 
 export default defineNitroPlugin((nitro) => {

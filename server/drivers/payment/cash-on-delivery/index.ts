@@ -10,7 +10,7 @@ export const cashOnDelivery = defineDriver({
   name: { fa: 'پرداخت هنگام تحویل', en: 'Pay on delivery' },
   capabilities: [],
   settings: z.strictObject({
-    maximum: z.int().min(1).max(MAX_AMOUNT).optional().describe('Not offered for orders above this many rials'),
+    maximum: z.int().min(1).max(MAX_AMOUNT).meta({ money: true }).optional().describe('Not offered for orders above this many rials'),
   }),
   create({ maximum }) {
     return {

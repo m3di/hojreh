@@ -109,7 +109,7 @@ function withIds(sections: z.output<typeof sectionsField>) {
 }
 
 /** The page with the changes, checked like a theme: what it newly names must exist. */
-async function changed(ctx: OperationContext, id: number, current: PageContent, patch: Patch, published: boolean): Promise<PageContent> {
+async function changed(ctx: OperationContext, id: number, current: PageContent, patch: Patch, wasPublished: boolean): Promise<PageContent> {
   const title = mergeTranslated(current.title, patch.title)
   if (!Object.keys(title).length) throw new OperationError('invalid_input', 'A page needs a title in at least one language.')
   const parsed = pageDocument.schema.safeParse({
@@ -123,7 +123,7 @@ async function changed(ctx: OperationContext, id: number, current: PageContent, 
   const known = new Set(mediaNamedIn(current.sections))
   await requireMedia(ctx, mediaNamedIn(parsed.data.sections).filter(item => !known.has(item)))
   await requireCatalogReferences(ctx, current.sections, parsed.data.sections)
-  return { ...parsed.data, slug: await saveSlugs(ctx, { kind: 'page', id, current: current.slug, patch: patch.slug, title, forgetOld: !published }) }
+  return { ...parsed.data, slug: await saveSlugs(ctx, { kind: 'page', id, current: current.slug, patch: patch.slug, title, forgetOld: !wasPublished }) }
 }
 
 const write = { kind: 'write', permission: 'theme.write', risk: 'direct', destructive: false } as const
@@ -155,7 +155,7 @@ export const updatePage = defineOperation({
     const row = await requirePage(ctx, id, { lock: true })
     const ref = toReference('T', id)
     checkRevision(ref, expectedRevision, row.revision)
-    const draft = await changed(ctx, id, readDocument(pageDocument, row.draft), patch, row.published !== null)
+    const draft = await changed(ctx, id, readDocument(pageDocument, row.draft), patch, row.publishedAt !== null)
     const [after] = await ctx.db.update(pages).set({ draft, revision: row.revision + 1, updatedAt: ctx.now }).where(eq(pages.id, id)).returning()
     ctx.audit({ target: ref, before: row.draft, after: draft })
     return pageView(after!)

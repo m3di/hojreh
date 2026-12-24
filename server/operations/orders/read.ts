@@ -200,8 +200,10 @@ export const findCustomerOrders = defineOperation({
   async run(ctx, { phone: typed }) {
     const phone = normalizePhone(typed)
     if (!phone) throw new OperationError('invalid_input', 'This is not a phone number.', { issues: [{ path: 'phone', code: 'custom', message: 'Not a phone number' }] })
-    const rows = await ctx.db.select({ number: orders.number, placedAt: orders.placedAt, paymentState: orders.paymentState, fulfilment: orders.fulfilment, total: orders.total })
-      .from(orders).where(eq(orders.phone, phone)).orderBy(desc(orders.id)).limit(50)
+    const rows = await ctx.db.select({
+      number: orders.number, placedAt: orders.placedAt, paymentState: orders.paymentState, fulfilment: orders.fulfilment, attention: orders.attention,
+      test: orders.test, transferSent: sql<boolean>`${orders.transferReference} is not null`, total: orders.total,
+    }).from(orders).where(eq(orders.phone, phone)).orderBy(desc(orders.id)).limit(50)
     return { orders: rows }
   },
 })

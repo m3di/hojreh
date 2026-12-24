@@ -31,6 +31,8 @@ export function useLanguage() {
     date: (value: Date | string | number, options: Pick<DateFormat, 'time'> = {}) => formatDate(value, {
       language: language.value, calendar: shop.value.settings.calendar, timeZone: shop.value.settings.timeZone, ...options,
     }),
+    /** Several names in one line, without the empty ones. */
+    listed: (names: string[]) => names.filter(Boolean).join(language.value === 'fa' ? '، ' : ', '),
     /** Put the result in `<bdi>` when it stands inside other text. */
     money: (value: Money) => formatMoney(value, { language: language.value, unit: shop.value.settings.currency.display }),
   }

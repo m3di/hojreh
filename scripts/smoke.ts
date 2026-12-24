@@ -160,6 +160,7 @@ try {
   assert.deepEqual(wrong, [])
   assert.match((await page('/favicon.txt', { accept: 'text/html' })).html, /پیدا نشد/)
   assert.deepEqual(await (await fetch(`${origin}/api/nothing`)).json(), { error: { code: 'not_found', message: 'There is no such endpoint' } })
+  assert.doesNotMatch(log, /\n\s+at |request error/, 'an address that leads nowhere leaves no stack in the log')
   step('answers unknown paths and methods with 404 or 405, and HEAD')
 
   const owner = { name: 'Owner', email: 'owner@example.com', password: randomBytes(12).toString('hex') }
@@ -179,7 +180,7 @@ try {
   // Only the cookie, as when a browser opens the address directly: there is no Origin header.
   const panel = await page('/panel', { cookie })
   assert.equal(panel.status, 200)
-  assert.match(mainText(panel.html), /پوسته.*ذخیره.*آخرین تغییرها.*staff\.create-first-owner/)
+  assert.match(mainText(panel.html), /قدم\u200Cهای نخست.*آخرین تغییرها.*راه\u200Cاندازی فروشگاه/)
   await sql('alter table audit_log rename to audit_log_away')
   assert.match(mainText((await page('/panel', { cookie })).html), /مشکلی در سرور.*تلاش دوباره/)
   await sql('alter table audit_log_away rename to audit_log')
@@ -209,7 +210,9 @@ try {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
   const upload = (headers: Record<string, string>) => fetch(`${origin}/api/panel/media?name=dot`, { method: 'POST', headers, body: png })
   assert.equal((await upload({ cookie, origin: 'https://evil.example' })).status, 403)
-  const uploaded = await (await upload({ cookie, origin })).json() as { result: { files: { url: string }[] } }
+  const twice = { cookie, origin, 'idempotency-key': randomBytes(16).toString('hex') }
+  const uploaded = await (await upload(twice)).json() as { result: { ref: string, files: { url: string }[] } }
+  assert.equal((await (await upload(twice)).json() as typeof uploaded).result.ref, uploaded.result.ref, 'sent again after a lost answer')
   for (const url of [uploaded.result.files[0]!.url, sample.image.files.at(-1).url]) {
     const file = await fetch(origin + url)
     assert.deepEqual([file.status, file.headers.get('content-type')], [200, 'image/webp'])
@@ -269,10 +272,72 @@ try {
   assert.equal((await operation('pages.publish', { page: about.ref })).status, 200)
   assert.equal((await page('/en/page/about-us?a=1')).location, '/en/page/our-story?a=1')
   assert.match((await page('/sitemap/0.xml')).html, /\/en\/page\/our-story/)
+  assert.equal((await operation('pages.update', { page: about.ref, slug: { fa: 'درباره-ما' } })).status, 200)
+  const draftLink = (await operation('theme.preview', { language: 'fa', page: about.ref })).body.result.url
+  const draftOpened = await fetch(draftLink, { redirect: 'manual' })
+  assert.deepEqual([draftOpened.status, draftOpened.headers.get('location')], [302, new URL(draftLink).pathname])
+  assert.equal((await page(new URL(draftLink).pathname, { cookie: draftOpened.headers.get('set-cookie')!.split(';')[0]! })).status, 200)
+  assert.equal((await operation('settings.update', { patch: { description: { en: 'Made by hand' }, contact: { phone: '+98 21 1234', address: { en: 'Old Bazaar' } } } })).status, 200)
+  const footer = (await page('/en')).html
+  assert.match(footer, /href="tel:\+98211234"/)
+  assert.match(footer, /"@type":"Organization"[^}]*"description":"Made by hand","telephone":"\+98 21 1234","address":"Old Bazaar"/)
   step('the shop\'s own pages and the links to them appear when they are published')
 
   const scripts = (await page('/en')).html.match(/<(?:link|script)[^>]*(?:rel="modulepreload"|type="module" src)[^>]*>/g)!
   assert(scripts.length > 3 && scripts.every(tag => tag.includes('fetchpriority="low"')), 'scripts load after fonts and photos')
+  const read = await operation('catalog.get-product', { product: sample.ref })
+  const { result } = read.body
+  const saved = await operation('catalog.save-product', { product: sample.ref, expectedRevision: result.revision, title: { en: 'Renamed' } })
+  assert.equal(saved.body.result.title.en, 'Renamed')
+  const late = await operation('catalog.save-product', { product: sample.ref, expectedRevision: result.revision, title: { en: 'Late' } })
+  assert.deepEqual([late.status, late.body.error.details.reason], [409, 'stale_revision'])
+  // The answer to the first one got lost, and the panel sends it again.
+  const key = randomBytes(16).toString('hex')
+  const delivery = { items: [{ variant: result.variants[0].ref, change: 10 }], reason: 'received' }
+  const send = () => post('/api/panel/operations/catalog.adjust-stock', delivery, { origin, 'idempotency-key': key })
+  const answers = [(await send()).body.result, (await send()).body.result]
+  assert.deepEqual(answers[0], answers[1])
+  assert.equal(answers[0].variants[0].stock, result.variants[0].stock + 10)
+  const pages = [
+    '', '/products', '/products/new', `/products/${sample.ref}`, '/products/prices', '/categories', '/categories/new', '/stock', '/media', '/theme', '/theme/style',
+    '/theme/layout', '/theme/home', '/theme/home/about', '/theme/home/new?type=rich-text', '/theme/links', '/theme/versions', '/pages', '/pages/new', `/pages/${about.ref}`, '/settings', '/staff', '/drivers', '/account',
+    '/approvals', '/connections', '/activity',
+  ]
+  for (const language of ['fa', 'en']) {
+    for (const path of pages) {
+      const { status, html } = await page(`/panel${path}`, { cookie: `${cookie}; hojreh-panel-language=${language}` })
+      assert.equal(status, 200, path)
+      // A key instead of its text, a value that is not there, or the message of a page that could not load.
+      assert.doesNotMatch(mainText(html), /\b(?:panel|errors)\.[a-z]+\.|undefined|NaN|\[object|تلاش دوباره|Try again/, `${language} ${path}`)
+    }
+  }
+  step('every page of the panel opens in both languages, and a product is saved without losing changes')
+
+  const helper = { name: 'Helper', email: 'helper@example.com', password: randomBytes(12).toString('hex') }
+  const { id } = (await operation('staff.create', { ...helper, role: 'editor' })).body.result
+  const mine = cookie
+  const signIn = async (password: string) => {
+    // Another browser: signing in ends the session whose cookie comes along.
+    cookie = ''
+    const response = await post('/api/auth/login', { email: helper.email, password })
+    if (response.status === 200) cookie = response.setCookie.split(';')[0]!
+    return response.status
+  }
+  assert.equal(await signIn(helper.password), 200)
+  assert.equal((await operation('staff.update', { staff: id, role: 'owner' })).status, 403)
+  assert.equal((await operation('drivers.list', {})).status, 403)
+  const next = randomBytes(12).toString('hex')
+  assert.equal((await operation('account.change-password', { current: helper.password, next })).status, 200)
+  assert.deepEqual([await signIn(helper.password), await signIn(next)], [401, 200])
+  const theirs = cookie
+  cookie = mine
+  assert.equal((await operation('staff.set-disabled', { staff: id, disabled: true })).status, 200)
+  cookie = theirs
+  assert.equal((await operation('settings.get', {})).status, 401)
+  cookie = mine
+  for (const secret of [helper.password, next]) assert(!log.includes(secret))
+  step('a new person signs in, changes the password, gains no rights and is out once the account is closed')
+
   const provider = new TestOAuthProvider()
   const agentTransport = () => new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { authProvider: provider })
   const signingIn = agentTransport()
@@ -341,11 +406,12 @@ try {
   assert.equal((await useTool('approvals_approve', { reference: asking.reference })).error.code, 'not_available')
   assert(!menuFirst((await page('/en')).html))
   const approvalsPage = mainText((await page('/panel/approvals', { cookie })).html)
-  assert(approvalsPage.includes(asking.reference) && approvalsPage.includes('before-brand'), 'the panel shows what would change')
+  assert(approvalsPage.includes(asking.reference) && approvalsPage.includes('پیش از نام فروشگاه'), 'the panel shows what would change')
+  assert.match(approvalsPage, /نسخه پیش از این: \p{Nd}+ پس از این: \p{Nd}+/u, 'with the version numbers')
   assert.equal((await operation('approvals.approve', { reference: asking.reference })).body.result.status, 'approved')
   assert(menuFirst((await page('/en')).html), 'the approved header is live')
   assert.equal((await useTool('approvals_get', { reference: asking.reference })).status, 'approved')
-  assert.match(mainText((await page('/panel/activity', { cookie })).html), /approvals\.approve/)
+  assert.match(mainText((await page('/panel/activity', { cookie })).html), /تأیید درخواست/)
   step('the header goes live after a person approves')
 
   const visitor = { cookie: '' }
@@ -403,8 +469,17 @@ try {
   const seen = (await operation('orders.get', { order: placed.number })).body.result
   assert.deepEqual([seen.paymentState, seen.stock, seen.payments.length], ['paid', 'taken', 1])
   assert.equal((await operation('orders.ship', { order: placed.number, trackingCode: 'P-123' })).status, 200)
+  const ordering = [
+    ['/orders?show=all', placed.number], ['/orders?show=sending', 'سفارش‌ها'], [`/orders/${placed.number}`, 'P-123'], [`/orders/${placed.number}/slip`, 'Sample street 5'],
+    ['/discounts', 'کدهای تخفیف'], ['/discounts/new', 'کد'], ['/unknown-payments', 'پرداخت'], ['/selling', 'ارسال و فروش'], ['/payment-methods', 'زرین‌پال'],
+  ] as const
+  for (const [path, text] of ordering) {
+    const shown = await page(`/panel${path}`, { cookie })
+    assert(shown.status === 200 && mainText(shown.html).includes(text), `/panel${path} shows ${text}`)
+    assert(!shown.html.includes(MERCHANT), `/panel${path} keeps the merchant id to itself`)
+  }
   for (const secret of [placed.key, MERCHANT, '9123456789', callback.split('/').at(-1)!]) assert(!log.includes(secret), 'the log holds nothing of the purchase')
-  step('a visitor orders, pays at the bank and follows the order; a forged return changes nothing')
+  step('a visitor orders, pays at the bank and follows the order; a forged return changes nothing; staff see it in the panel')
 
   await stop()
   await start()

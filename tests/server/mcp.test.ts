@@ -444,7 +444,7 @@ describe('what a connection may do', () => {
   it('keeps to the scopes that were chosen', async () => {
     const { client } = await signIn({ scopes: ['theme.read'] })
     expect((await toolsOf(client)).filter(name => name.startsWith('theme_') || name.startsWith('settings_')))
-      .toEqual(['theme_describe', 'theme_list_presets', 'theme_get_draft', 'theme_list_versions'])
+      .toEqual(['theme_describe', 'theme_list_presets', 'theme_get_draft', 'theme_compare', 'theme_list_versions'])
     expect(await call(client, 'theme_set_header', { height: 'compact' })).toMatchObject({ code: 'forbidden' })
   })
 

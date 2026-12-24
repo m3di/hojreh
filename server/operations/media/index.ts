@@ -12,7 +12,7 @@ import type { StoredMedia } from './ingest'
 import { storeMedia } from './ingest'
 import { withTransferSlot } from './slots'
 import { mediaStorage } from './storage'
-import { loadMedia, mediaUsage, mediaView, requireMedia } from './view'
+import { describeUsage, loadMedia, mediaUsage, mediaView, requireMedia } from './view'
 import type { MediaRow } from './view'
 
 const ALT_LENGTH = 300
@@ -145,7 +145,8 @@ export const getMedia = defineOperation({
   permission: 'media.read',
   risk: 'direct',
   async run(ctx, { media: id }) {
-    return { ...await viewOf(ctx, await getRow(ctx, id)), usedBy: await mediaUsage(ctx, id) }
+    const usedBy = await mediaUsage(ctx, id)
+    return { ...await viewOf(ctx, await getRow(ctx, id)), usedBy, places: await describeUsage(ctx, usedBy) }
   },
 })
 

@@ -21,7 +21,11 @@ export default defineNuxtConfig({
     compressPublicAssets: true,
     serverAssets: [{ baseName: 'migrations', dir: './db/migrations' }],
   },
-  typescript: { strict: true },
+  typescript: {
+    strict: true,
+    // These import from the app, so they need its aliases and types.
+    tsConfig: { include: ['../tests/app/**/*'] },
+  },
   telemetry: false,
   hooks: {
     // No hints for code a page may never need, such as the panel's texts. Links fetch their page on intent.

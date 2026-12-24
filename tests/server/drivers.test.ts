@@ -104,6 +104,10 @@ describe('driver settings', () => {
     await expect(configure({ patch: { apiKey: null } })).rejects.toMatchObject({ code: 'invalid_input' })
     await configure({ enabled: false })
     expect(await load()).toBeNull()
+    // Switched off it needs no key, so the stored one can be taken away, but it cannot be switched on again without one.
+    await configure({ patch: { apiKey: null } })
+    expect((await database.run(listDrivers, {}, OWNER)).find(item => item.id === 'gateway')).toMatchObject({ enabled: false, secretsSet: [] })
+    await expect(configure({ enabled: true })).rejects.toMatchObject({ details: { issues: [{ path: 'apiKey' }] } })
   })
 
   it('refuses drivers and settings it does not know', async () => {

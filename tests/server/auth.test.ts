@@ -80,7 +80,7 @@ describe('login and sessions', () => {
 
   it('opens a session that is stored only as a hash and recorded', async () => {
     const token = await createLogin(db)({ email: ' OWNER@example.com ', password: PASSWORD, address: 'a' })
-    expect(await readSession(db, token)).toEqual({ type: 'staff', staffId, name: 'Owner', role: 'owner' })
+    expect(await readSession(db, token)).toEqual({ type: 'staff', staffId, name: 'Owner', role: 'owner', session: expect.any(String) })
     expect(JSON.stringify(await db.select().from(sessions))).not.toContain(token)
     const [row] = await db.select().from(auditLog).where(eq(auditLog.target, `staff/${staffId}`))
     expect(row).toMatchObject({ operation: 'session.create' })

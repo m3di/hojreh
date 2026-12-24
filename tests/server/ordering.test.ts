@@ -4,13 +4,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { auditLog, baskets, orders, payments, products, stockReservations, variants } from '../../server/db/schema'
 import { VISITOR } from '../../server/operations/actor'
 import { adjustStock } from '../../server/operations/catalog/stock'
-import { deleteProduct, updateProduct } from '../../server/operations/catalog/products'
+import { deleteProduct, getProduct, listProducts, listStock, updateProduct } from '../../server/operations/catalog/products'
+import { configureDriver } from '../../server/operations/drivers'
 import { acceptBasket, addToBasket, cleanBaskets, setBasketDiscount, setInBasket } from '../../server/operations/orders/basket'
-import { createDiscount, discountAmount } from '../../server/operations/orders/discounts'
+import { createDiscount, discountAmount, getDiscount } from '../../server/operations/orders/discounts'
 import { cancelOrder } from '../../server/operations/orders/manage'
 import { findPlacedOrder, getCheckout } from '../../server/operations/orders/place'
 import { connectionOf } from '../../server/security/address'
-import { updateSelling } from '../../server/operations/selling'
+import { checkSelling, updateSelling } from '../../server/operations/selling'
 import { parseReference } from '../../shared/references'
 import { OWNER } from '../support/database'
 import { CONTACT, testShop } from '../support/selling'
@@ -315,4 +316,37 @@ it('finds an order whose answer got lost, only with the basket and the key', asy
   const { number, key: secret } = await shop.place(basket, { key })
   expect(await find(basket, key)).toEqual({ order: { number, key: secret } })
   for (const [token, wanted] of [[stranger, key], [null, key], [basket, randomUUID()]] as const) expect(await find(token, wanted)).toEqual({ order: null })
+})
+
+it('tells staff how much of the stock is held for unfinished orders', async () => {
+  const cup = await shop.product(5)
+  await shop.place(await shop.basket([cup, 3]))
+  const ref = await productOf(cup)
+  expect((await shop.run(getProduct, { product: ref }, OWNER)).variants).toMatchObject([{ stock: 5, held: 3 }])
+  const [found] = (await shop.run(listStock, { query: ref }, OWNER)).products
+  expect(found!.variants).toMatchObject([{ ref: cup, stock: 5, held: 3 }])
+  expect((await shop.run(listProducts, { query: ref }, OWNER)).products).toMatchObject([{ stock: 5, held: 3 }])
+  // Two can still be sold, so it counts as running low.
+  expect((await shop.run(listStock, { query: ref, stock: 'low' }, OWNER)).total).toBe(1)
+})
+
+it('says what keeps customers from ordering', async () => {
+  const blockers = async () => (await shop.run(checkSelling, {}, OWNER)).blockers
+  await shop.product(1)
+  expect(await shop.run(checkSelling, {}, OWNER)).toMatchObject({ ready: true, blockers: [], payments: [{ id: 'zarinpal', test: true }, { id: 'manual-transfer', test: false }, { id: 'cash-on-delivery', test: false }] })
+  const turn = async (enabled: boolean) => {
+    for (const id of ['manual-transfer', 'cash-on-delivery']) await shop.run(configureDriver, { kind: 'payment', id, enabled }, OWNER)
+  }
+  await turn(false)
+  await shop.run(updateSelling, { patch: { ordering: { open: false } } }, OWNER)
+  expect(await blockers()).toEqual(['only-test-payment', 'paused'])
+  await turn(true)
+  await shop.run(updateSelling, { patch: { ordering: { open: true } } }, OWNER)
+  expect(await blockers()).toEqual([])
+})
+
+it('reads one discount code with its uses', async () => {
+  const { ref } = await shop.run(createDiscount, { code: 'one-code', kind: 'percent', value: 10 }, OWNER)
+  expect(await shop.run(getDiscount, { discount: ref }, OWNER)).toMatchObject({ code: 'ONE-CODE', value: 10, used: 0, revision: 1 })
+  await expect(shop.run(getDiscount, { discount: 'D-9999' }, OWNER)).rejects.toMatchObject({ code: 'not_found' })
 })

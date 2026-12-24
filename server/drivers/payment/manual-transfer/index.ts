@@ -19,7 +19,7 @@ export const manualTransfer = defineDriver({
     iban: z.string().transform(text => normalizeDigits(text).toUpperCase().replace(/[\s-]/g, '')).pipe(z.string().regex(/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/, 'Use an IBAN such as IR…')).optional()
       .describe('IBAN (شبا) that customers send money to'),
     instructions: translatedText(500).default({}).describe('Anything else the customer should know, per language'),
-  }).refine(value => value.card || value.iban, { path: ['card'], message: 'Give a card number or an IBAN' }),
+  }).refine(value => value.card || value.iban, { path: ['card'], message: 'Give a card number or an IBAN', params: { reason: 'card_or_iban' } }),
   create({ holder, card, iban, instructions }) {
     return {
       flow: 'transfer',

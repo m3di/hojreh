@@ -9,6 +9,7 @@ import { actorLabel, hasPermission, staffIdOf } from './actor'
 import type { Actor } from './actor'
 import type { AuditEntry, Operation, OperationContext } from './define'
 import { OperationError } from './errors'
+import { claimRequest, findAnswer, requestKey, storeAnswer } from './request-id'
 import { requireStorableText } from './storable'
 import { canRetry, isCommitUnknown, pauseBeforeRetry } from './transaction-outcome'
 
@@ -19,7 +20,16 @@ export type RunOperation = <Input extends z.ZodType, Output>(
   operation: Operation<string, Input, Output>,
   input: unknown,
   actor: Actor,
+  options?: RunOptions,
 ) => Promise<Output>
+
+export interface RunOptions {
+  /**
+   * For a write that may be sent twice, because an answer can get lost: the same random id for every attempt. The change
+   * is made once, and a repeat gets the first answer again, as JSON. Reads and nested runs ignore it. See `request-id.ts`.
+   */
+  requestId?: string
+}
 
 /** For an operation that runs inside another one. */
 export interface Nested {
@@ -31,7 +41,7 @@ export interface Nested {
 
 /** The only way to run an operation: permission, validation, transaction, handler, audit. */
 export function createRunner(db: Database | Transaction, nested?: Nested): RunOperation {
-  return async (operation, input, actor) => {
+  return async (operation, input, actor, options = {}) => {
     checkAccess(operation, actor)
     requireStorableText(input, operation.name)
 
@@ -45,6 +55,13 @@ export function createRunner(db: Database | Transaction, nested?: Nested): RunOp
     collectPrivate(operation.input, parsed.data, found)
     const now = new Date()
     const undoPrepare: Later = []
+
+    const request = options.requestId !== undefined && operation.kind === 'write' && !nested
+      ? requestKey(options.requestId, actor, operation.name, parsed.data)
+      : null
+    // Looked for before the slow work of `prepare`, and once more in the transaction, where nobody else can take the id.
+    const answered = request && await findAnswer(db, request).catch(error => Promise.reject(toOperationError(error, operation.name)))
+    if (answered) return answered.result as never
 
     let prepared: unknown
     try {
@@ -61,8 +78,14 @@ export function createRunner(db: Database | Transaction, nested?: Nested): RunOp
       const afterCommit: Later = []
       const undoRun: Later = []
       let finished = false
+      let isRepeat = false
       try {
         const output = await db.transaction(async (tx) => {
+          const earlier = request && await claimRequest(tx, request, now)
+          if (earlier) {
+            isRepeat = true
+            return earlier.result as never
+          }
           const result = await operation.run({
             db: tx,
             actor,
@@ -79,6 +102,7 @@ export function createRunner(db: Database | Transaction, nested?: Nested): RunOp
             nested?.check?.(entries)
             if (entries.length) await writeAudit(tx, operation.name, actor, entries, found)
           }
+          if (request) await storeAnswer(tx, request, result, found)
           finished = true
           return result
         }, operation.kind === 'read'
@@ -91,6 +115,8 @@ export function createRunner(db: Database | Transaction, nested?: Nested): RunOp
           undo.forEach(work => nested.outer.afterRollback(work))
           return output
         }
+        // The first attempt prepared its own.
+        if (isRepeat) await runLater(undoPrepare, `${operation.name} after a repeat`)
         // The change is saved, so the caller must not be told that later work failed.
         await runLater(afterCommit, `${operation.name} after commit`)
         return output
@@ -140,11 +166,17 @@ export interface PublicIssue {
   path: string
   code: string
   message: string
+  /** From `.refine(…, { params: { reason } })`: has a text in the panel, `errors.reason.<reason>`. */
+  reason?: string
 }
 
 /** Zod's issues in a short, stable form. Rejected values are left out, since one could be a secret. */
 export function publicIssues(error: z.core.$ZodError): PublicIssue[] {
-  return error.issues.map(({ path, code, message }) => ({ path: path.join('.'), code: code ?? 'custom', message }))
+  return error.issues.map((issue) => {
+    const { path, code, message } = issue
+    const reason = code === 'custom' ? issue.params?.reason : undefined
+    return { path: path.join('.'), code: code ?? 'custom', message, ...typeof reason === 'string' ? { reason } : {} }
+  })
 }
 
 export async function writeAudit(

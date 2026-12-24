@@ -12,6 +12,7 @@ const NUMBERS = ['width', 'height', 'durationMs']
 /**
  * Uploads one file: the request body is the file itself, not a form, and is never held in memory whole
  * unless it is an image. Details go in the address: `?name=…&alt.fa=…&alt.en=…&poster=M-3&width=…&height=…`.
+ * With an `Idempotency-Key` it is stored once, however often it arrives.
  */
 export default defineApi(async (event) => {
   const actor = await requireStaff(event)
@@ -28,5 +29,5 @@ export default defineApi(async (event) => {
     if (name.startsWith('alt.')) alt[name.slice(4)] = value
     else if (name !== 'file' && name !== 'alt') input[name] = NUMBERS.includes(name) ? Number(value) : value
   }
-  return { result: await runOperation(uploadMedia, { ...input, alt }, actor) }
+  return { result: await runOperation(uploadMedia, { ...input, alt }, actor, { requestId: getRequestHeader(event, 'idempotency-key') }) }
 })

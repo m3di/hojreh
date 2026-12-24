@@ -1,18 +1,15 @@
 <script setup lang="ts">
-/** A value to copy by button. It stays selectable for browsers that refuse the clipboard, as on plain http. */
+/** A value to copy by button. It stays selectable, in case the browser refuses. */
 const props = defineProps<{ text: string, label: string }>()
 const { t } = useLanguage()
 const field = useTemplateRef('field')
 const copied = ref(false)
 
 async function copy() {
-  field.value?.select()
-  try {
-    await navigator.clipboard.writeText(props.text)
-    copied.value = true
-    setTimeout(() => copied.value = false, 2000)
-  }
-  catch { /* The text is selected, so the person can copy it with the keyboard or the menu. */ }
+  copied.value = await copyText(props.text)
+  if (copied.value) setTimeout(() => copied.value = false, 2000)
+  // Selected, the person can still copy it with the keyboard or the menu.
+  else field.value?.select()
 }
 </script>
 

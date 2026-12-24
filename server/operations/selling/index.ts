@@ -1,10 +1,12 @@
+import { eq } from 'drizzle-orm'
 import { PROVINCES } from '../../../shared/regions'
 import { sellingDocument } from '../../../shared/selling'
-import { selling } from '../../db/schema'
+import { products, selling } from '../../db/schema'
 import type { ReviewContext } from '../define'
 import { defineOperation } from '../define'
 import { patchWith, readDocumentRow, writeDocumentRow } from '../document-row'
 import { noInput, patchInput } from '../inputs'
+import { paymentMethods } from '../payments/methods'
 
 export const readSelling = async (ctx: ReviewContext) => (await readDocumentRow(ctx, selling, sellingDocument)).doc
 
@@ -35,4 +37,31 @@ export const updateSelling = defineOperation({
   }),
 })
 
-export const sellingOperations = [getSelling, updateSelling] as const
+/** Why nobody can order, or nobody with real money. In the order in which a shop is set up. */
+export const SELLING_BLOCKERS = ['nothing-to-sell', 'no-delivery', 'no-payment', 'only-test-payment', 'paused'] as const
+
+export const checkSelling = defineOperation({
+  name: 'selling.check',
+  description: 'Whether customers can order now, and if not, everything that is in the way: nothing-to-sell (no product on the shop), no-delivery (no active '
+    + 'delivery method), no-payment (no way to pay is set up), only-test-payment (no order brings real money), paused (ordering is closed).',
+  kind: 'read',
+  input: noInput,
+  permission: 'settings.read',
+  risk: 'direct',
+  async run(ctx) {
+    const { ordering, delivery } = await readSelling(ctx)
+    const methods = await paymentMethods(ctx, 0)
+    const onShop = await ctx.db.$count(products, eq(products.status, 'active'))
+    const inTheWay: Record<typeof SELLING_BLOCKERS[number], boolean> = {
+      'nothing-to-sell': onShop === 0,
+      'no-delivery': !delivery.some(method => method.active),
+      'no-payment': methods.length === 0,
+      'only-test-payment': methods.length > 0 && methods.every(method => method.test),
+      'paused': !ordering.open,
+    }
+    const blockers = SELLING_BLOCKERS.filter(name => inTheWay[name])
+    return { ready: blockers.length === 0, blockers, payments: methods.map(({ id, name, test }) => ({ id, name, test })) }
+  },
+})
+
+export const sellingOperations = [getSelling, checkSelling, updateSelling] as const

@@ -151,8 +151,10 @@ export const updateSection = defineOperation({
     settings: z.record(z.string(), z.unknown()).optional()
       .describe('JSON merge patch: send only what changes. Lists are replaced whole; null returns a setting to its default'),
     hidden: z.boolean().optional(),
+    expectedRevision: z.int().min(0).optional()
+      .describe('The draft\'s revision that you read. When given, the change is refused if the draft changed since. Lists are replaced whole, so send it when you change one'),
   }).refine(input => input.settings || input.hidden !== undefined, 'Send settings or hidden'),
-  async run(ctx, { reference: ref, settings = {}, hidden }) {
+  async run(ctx, { reference: ref, settings = {}, hidden, expectedRevision }) {
     const { page, id } = split(ref)
     const { doc, revision } = await changeDraft(ctx, (current) => {
       const list = current.composition[page].sections
@@ -161,7 +163,7 @@ export const updateSection = defineOperation({
       return withSections(current, page, list.with(index, {
         ...section, hidden: hidden ?? section.hidden, settings: mergePatch(section.settings, settings),
       } as SectionInstance))
-    })
+    }, expectedRevision)
     return { revision, section: doc.composition[page].sections.find(section => section.id === id) }
   },
 })

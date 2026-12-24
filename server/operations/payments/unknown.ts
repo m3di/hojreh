@@ -2,6 +2,7 @@ import { and, desc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { personalField } from '../../../shared/private-fields'
 import { unknownPayments } from '../../db/schema'
+import { findDriver } from '../../drivers/registry'
 import { CURRENCY } from '../catalog/inputs'
 import type { AuditEntry, ReviewContext } from '../define'
 import { defineOperation } from '../define'
@@ -20,7 +21,9 @@ export const listUnknownPayments = defineOperation({
     const rows = await ctx.db.select().from(unknownPayments).where(isNull(unknownPayments.closedAt)).orderBy(desc(unknownPayments.id)).limit(100)
     return {
       currency: CURRENCY,
-      payments: rows.map(({ id, driver, reference, amount, site, firstSeenAt, lastSeenAt }) => ({ id, driver, reference, amount, site, firstSeenAt, lastSeenAt })),
+      payments: rows.map(({ id, driver, reference, amount, site, firstSeenAt, lastSeenAt }) => ({
+        id, driver, name: findDriver('payment', driver)?.name ?? { en: driver }, reference, amount, site, firstSeenAt, lastSeenAt,
+      })),
     }
   },
 })

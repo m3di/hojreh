@@ -1,5 +1,7 @@
 import { LANGUAGES } from '#shared/languages'
 import type { Language } from '#shared/languages'
+import type { Settings } from '#shared/settings'
+import type { Translated } from '#shared/translated'
 import type { PublicImage } from '~~/server/operations/media/view'
 
 interface PageHead {
@@ -61,6 +63,12 @@ export function usePageHead(read: () => PageHead) {
       script: data.map(item => ({ type: 'application/ld+json', innerHTML: JSON.stringify({ '@context': 'https://schema.org', ...item }).replaceAll('<', '\\u003c') })),
     }
   })
+}
+
+/** Who runs the shop, with what its settings say about it. What is empty is left out. */
+export function organizationData({ name, description, contact }: Pick<Settings, 'name' | 'description' | 'contact'>, pick: (text: Translated) => string, url: string) {
+  const found = { description: pick(description), telephone: contact.phone, email: contact.email, address: pick(contact.address) }
+  return { '@type': 'Organization', 'name': pick(name), url, ...Object.fromEntries(Object.entries(found).filter(([, value]) => value)) }
 }
 
 /** schema.org breadcrumbs. Search engines want whole addresses. */

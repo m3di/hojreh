@@ -6,7 +6,7 @@ import { noInput, patchInput } from '../inputs'
 
 export const getSettings = defineOperation({
   name: 'settings.get',
-  description: 'Shop name, languages, currency display, calendar and time zone.',
+  description: 'Shop name, description, contact details, languages, currency display, calendar and time zone.',
   kind: 'read',
   input: noInput,
   permission: 'settings.read',

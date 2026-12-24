@@ -57,7 +57,7 @@ export const newVariant = z.strictObject({
   image: imageField.default(null),
 })
 
-const listedVariant = newVariant.extend({
+export const listedVariant = newVariant.extend({
   variant: referenceField('V', 'Reference of an existing variant. Leave out to add a new one').optional(),
 })
 

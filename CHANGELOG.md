@@ -11,10 +11,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 - Catalog: categories, products with options and variants, recorded stock, permanent redirects, search, filters, bulk
   prices and sample data
 - Media: uploads and imports from an address, with responsive images free of hidden data
+- Admin panel for phone and desktop in Persian and English: overview with first steps, products, categories, stock,
+  bulk prices, media library, theme editor with preview and versions, settings, staff and accounts, driver settings
+- Panel pages for the shop's own pages and for the links in the header and footer
+- A change that is sent again after its answer got lost is done once
 - MCP endpoint with OAuth and personal tokens, approvals, connections and activity in the panel, theme previews,
   tools for the header and single sections, a guided setup prompt, and friction reports
 - Selling: basket, delivery methods by province, order limits, a pause for the whole shop, discount codes, guest checkout,
   orders with tracking links, payment with Zarinpal, by bank transfer or on delivery, and background jobs
+- Panel pages for orders with the next step, packing slip, refunds and notes, for discount codes, for delivery and selling
+  settings, and for payment methods; warnings about money in the menu and on the overview; stock held for orders is shown
+- `selling.check` says why a shop cannot take orders yet, and `discounts.get` reads one code
 - Payments whose outcome is not known stay marked for staff, are checked again, and are compared with the provider's list daily
 - Storefront: homepage sections, product lists with filters, category, product and search pages, a category menu,
-  every header combination, four ready-made looks, pages of the shop's own, links in the header and footer, and addresses, structured data and sitemaps for search engines
+  the shop's description and contact details, every header combination, four ready-made looks, pages of the shop's own, links in the header and footer, and addresses, structured data and sitemaps for search engines

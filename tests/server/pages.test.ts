@@ -17,7 +17,7 @@ import { getContentPage } from '../../server/operations/storefront/pages'
 import { getSitemap } from '../../server/operations/storefront/sitemap'
 import { getThemeDraft, updateThemeDraft } from '../../server/operations/theme'
 import { applyPreset } from '../../server/operations/theme/presets'
-import { setLinks } from '../../server/operations/theme/draft'
+import { addSection, setLinks, updateSection } from '../../server/operations/theme/draft'
 import { createPreview, getPreviewPage } from '../../server/operations/theme/preview'
 import { sitemapIndex, sitemapXml } from '../../server/sitemap'
 import { LINK_PATTERN } from '../../shared/theme/parts'
@@ -35,7 +35,8 @@ let version = 0
 beforeAll(async () => {
   ({ pool, db, run } = await testDatabase())
   await run(loadDemo, {}, MANAGER)
-})
+  // Many photos, which takes long while other tests run too.
+}, 60_000)
 afterAll(() => pool.end())
 
 const productNamed = async (en: string) => (await run(listProducts, {}, EDITOR)).products.find(item => item.title.en === en)!
@@ -107,6 +108,34 @@ describe('sections', () => {
     expect(JSON.stringify([await home(), await run(getShop, {}, VISITOR)])).not.toContain('Only in the draft')
     await expect(run(getPreviewPage, { token: `${token}x`, page: 'home' }, VISITOR)).rejects.toThrow()
   })
+})
+
+it('opens the preview at a page of the shop\'s own, also before it is published', async () => {
+  const page = await run(createPage, { title: { en: 'Sizes' } }, EDITOR)
+  const [owner] = await db.select().from(staff)
+  const editor = { type: 'staff', staffId: owner!.id, name: 'E', role: 'editor' } as const
+  expect(new URL((await run(createPreview, { language: 'en', page: page.ref }, editor)).url).pathname).toBe('/en/page/sizes')
+  // Without an address in this language the shop leads on from the other one.
+  expect(new URL((await run(createPreview, { language: 'fa', page: page.ref }, editor)).url).pathname).toBe('/fa/page/sizes')
+  await expect(run(createPreview, { page: 'T-999' }, editor)).rejects.toMatchObject({ code: 'not_found' })
+})
+
+it('keeps the old addresses of a page that was off the shop for a while', async () => {
+  const page = await run(createPage, { title: { en: 'Care' }, slug: { en: 'care-old' } }, EDITOR)
+  await run(publishPage, { page: page.ref }, MANAGER)
+  await run(unpublishPage, { page: page.ref }, MANAGER)
+  await run(updatePage, { page: page.ref, slug: { en: 'care-new' } }, EDITOR)
+  await run(publishPage, { page: page.ref }, MANAGER)
+  expect(await run(getContentPage, { language: 'en', slug: 'care-old' }, VISITOR)).toMatchObject({ type: 'redirect', slug: 'care-new', permanent: true })
+})
+
+it('does not let an old tab replace a section that changed since', async () => {
+  const { reference, revision } = await run(addSection, { page: 'home', type: 'trust-badges', settings: {} }, EDITOR)
+  const items = [{ icon: 'gift', title: { en: 'Gift wrap' } }]
+  await run(updateSection, { reference, settings: { items }, expectedRevision: revision }, EDITOR)
+  await expect(run(updateSection, { reference, settings: { items: [] }, expectedRevision: revision }, EDITOR)).rejects.toMatchObject({ details: { reason: 'stale_revision' } })
+  // An agent that sends no revision works on what is there now.
+  expect((await run(updateSection, { reference, settings: { layout: 'beside' } }, EDITOR)).section).toMatchObject({ settings: { layout: 'beside', items } })
 })
 
 it('allows only links that stay in the shop or are https', () => {

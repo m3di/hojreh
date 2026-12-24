@@ -55,6 +55,9 @@ export function savesData(): boolean {
 /** Turns a failed request into the error page with the same status. */
 export function showFailure(error: unknown): never {
   const statusCode = (error as { statusCode?: number } | null)?.statusCode ?? 500
+  // On the server every error ends the page, and a fatal one is also logged with its stack. Addresses that lead nowhere
+  // are no news, and anybody could fill the log with them. In the browser only a fatal one shows the error page.
+  const isNews = statusCode >= 500
   // An address too long or too odd for a page is simply not one of ours.
-  throw createError({ statusCode: statusCode === 400 ? 404 : statusCode, statusMessage: 'Not available', fatal: true })
+  throw createError({ statusCode: statusCode === 400 ? 404 : statusCode, statusMessage: 'Not available', fatal: isNews || import.meta.client })
 }

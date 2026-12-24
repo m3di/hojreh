@@ -1,9 +1,14 @@
 import { and, eq, gt, isNull, lt, or } from 'drizzle-orm'
 import { z } from 'zod'
+import { readDocument } from '../../../shared/documents'
 import { LANGUAGE_CODES } from '../../../shared/languages'
+import type { Language } from '../../../shared/languages'
+import { pageDocument } from '../../../shared/pages'
+import { contentPath, homePath } from '../../../shared/paths'
+import { referenceField, toReference } from '../../../shared/references'
 import { settingsDocument } from '../../../shared/settings'
 import { PAGE_IDS, themeDocument } from '../../../shared/theme/schema'
-import { mcpConnections, settings, staff, themeDraft, themePreviews } from '../../db/schema'
+import { mcpConnections, pages, settings, staff, themeDraft, themePreviews } from '../../db/schema'
 import { getConfig } from '../../runtime'
 import { hashToken, newToken } from '../../security/tokens'
 import { staffIdOf } from '../actor'
@@ -19,19 +24,31 @@ import { resolveSections } from '../storefront/sections'
 
 const LIFE = 24 * 60 * 60 * 1000
 
+async function previewPath(ctx: OperationContext, language: Language, page?: number): Promise<string> {
+  if (page === undefined) return homePath(language)
+  const [row] = await ctx.db.select({ draft: pages.draft }).from(pages).where(eq(pages.id, page))
+  if (!row) throw new OperationError('not_found', `There is no page ${toReference('T', page)}. pages.list shows what exists.`)
+  const { slug } = readDocument(pageDocument, row.draft)
+  return contentPath(language, slug[language] ?? Object.values(slug)[0]!)
+}
+
 export const createPreview = defineOperation({
   name: 'theme.preview',
   description: 'Makes a private link that shows the shop with the current theme draft for 24 hours. Later changes to the draft show there too. Anyone with the link can see it.',
   kind: 'write',
-  input: z.strictObject({ language: z.enum(LANGUAGE_CODES).optional().describe('The shop\'s default language when left out') }),
+  input: z.strictObject({
+    language: z.enum(LANGUAGE_CODES).optional().describe('The shop\'s default language when left out'),
+    page: referenceField('T', 'Open this page of the shop\'s own instead of the homepage').optional(),
+  }),
   permission: 'theme.write',
   risk: 'direct',
   destructive: false,
-  async run(ctx, { language }) {
+  async run(ctx, { language, page }) {
     const { doc } = await readDocumentRow(ctx, settings, settingsDocument)
     if (language && !doc.languages.enabled.includes(language)) {
       throw new OperationError('invalid_input', `The shop does not use ${language}. Use one of: ${doc.languages.enabled.join(', ')}`)
     }
+    const path = await previewPath(ctx, language ?? doc.languages.default, page)
     const token = newToken('preview')
     ctx.markSecret(token)
     const expiresAt = new Date(ctx.now.getTime() + LIFE)
@@ -43,7 +60,7 @@ export const createPreview = defineOperation({
       expiresAt,
     })
     ctx.audit({ target: 'theme/preview', after: { expiresAt } })
-    return { url: `${getConfig().url}/${language ?? doc.languages.default}?preview=${token}`, expiresAt }
+    return { url: `${getConfig().url}${path}?preview=${token}`, expiresAt }
   },
 })
 

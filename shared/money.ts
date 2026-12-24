@@ -30,10 +30,20 @@ export function formatMoney(money: Money, options: { language: Language, unit: M
   return `${number}\u00A0${UNIT_NAMES[options.language][options.unit]}`
 }
 
-/** Reads an amount typed in `unit` and returns it in rial, or null when it is not a whole amount. */
+/** Units as people write them behind an amount, when they paste a price from elsewhere. */
+const WRITTEN: [MoneyUnit, RegExp][] = [['toman', /(?:تومان|تومن|tomans?)$/i], ['rial', /(?:ریال|ريال|﷼|rials?|irr)$/i]]
+
+/** Reads an amount in rial, or null when it is not a whole amount. It is in `unit`, unless the text itself names one. */
 export function parseMoney(text: string, unit: MoneyUnit): Money | null {
-  const value = parseInteger(text)
+  const trimmed = text.replace(/[\s\p{Cf}]+$/u, '')
+  const [named, pattern] = WRITTEN.find(([, name]) => name.test(trimmed)) ?? [unit, /$/]
+  const value = parseInteger(trimmed.replace(pattern, ''))
   if (value === null || value < 0) return null
-  const amount = value * RIALS_PER[unit]
+  const amount = value * RIALS_PER[named]
   return Number.isSafeInteger(amount) ? { amount, currency: 'IRR' } : null
+}
+
+/** An amount as text for an input field: in `unit`, with separators but without the unit's name. */
+export function moneyInputText(amount: number, options: { language: Language, unit: MoneyUnit }): string {
+  return new Intl.NumberFormat(LANGUAGES[options.language].locale, { maximumFractionDigits: 1 }).format(amount / RIALS_PER[options.unit])
 }

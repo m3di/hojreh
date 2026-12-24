@@ -83,6 +83,8 @@ function checkDates({ startsAt, endsAt }: Pick<Row, 'startsAt' | 'endsAt'>) {
   if (startsAt && endsAt && endsAt <= startsAt) throw new OperationError('invalid_input', 'endsAt must be after startsAt.')
 }
 
+const noDiscount = (id: number) => new OperationError('not_found', `There is no discount code ${toReference('D', id)}. discounts.list shows what exists.`)
+
 export const listDiscounts = defineOperation({
   name: 'discounts.list',
   description: 'Discount codes, newest first, with their limits and in how many orders each is used. Amounts are in rials.',
@@ -105,6 +107,20 @@ export const listDiscounts = defineOperation({
       discounts: page.map(row => view(row, used.find(item => item.id === row.id)?.count ?? 0)),
       next: rows.length > limit ? toReference('D', page.at(-1)!.id) : null,
     }
+  },
+})
+
+export const getDiscount = defineOperation({
+  name: 'discounts.get',
+  description: 'One discount code with its limits and in how many orders it is used. Amounts are in rials.',
+  kind: 'read',
+  input: z.strictObject({ discount: referenceField('D') }),
+  permission: 'discounts.read',
+  risk: 'direct',
+  async run(ctx, { discount }) {
+    const [row] = await ctx.db.select().from(discounts).where(eq(discounts.id, discount))
+    if (!row) throw noDiscount(discount)
+    return { currency: CURRENCY, ...view(row), used: await ctx.db.$count(orders, uses(discount)) }
   },
 })
 
@@ -138,7 +154,7 @@ export const createDiscount = defineOperation({
 
 async function lockDiscount(ctx: ReviewContext, id: number): Promise<Row> {
   const [row] = await ctx.db.select().from(discounts).where(eq(discounts.id, id)).for('update')
-  if (!row) throw new OperationError('not_found', `There is no discount code ${toReference('D', id)}. discounts.list shows what exists.`)
+  if (!row) throw noDiscount(id)
   return row
 }
 
@@ -189,4 +205,4 @@ export const deleteDiscount = defineOperation({
   },
 })
 
-export const discountOperations = [listDiscounts, createDiscount, updateDiscount, deleteDiscount] as const
+export const discountOperations = [listDiscounts, getDiscount, createDiscount, updateDiscount, deleteDiscount] as const

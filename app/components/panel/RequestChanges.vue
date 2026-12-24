@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { Translated } from '#shared/translated'
-import type { MessageKey } from '~/utils/messages'
 
 /** What a waiting request would change: its summary first, then every change, a page at a time. */
 interface Request {
@@ -32,8 +31,10 @@ const open = (next: number) => act(async () => {
   page.value = next
 })
 
-const FACTS = ['products', 'variants', 'change', 'lowest', 'highest', 'stock']
-const factName = (name: string) => FACTS.includes(name) ? t(`panel.approvals.fact.${name}` as MessageKey) : name
+const factName = (name: string) => {
+  const key = `panel.approvals.fact.${name}`
+  return hasMessage(key) ? t(key) : name
+}
 function factValue({ value, kind }: Request['summary'][number]): string {
   if (typeof value !== 'number') return value
   if (kind === 'money') return money({ amount: value, currency: 'IRR' })

@@ -1,204 +1,262 @@
 <script setup lang="ts">
 import { LANGUAGES } from '#shared/languages'
-import type { Theme } from '#shared/theme/schema'
-import type { MessageKey } from '~/utils/messages'
 
 definePageMeta({ layout: 'panel', middleware: 'staff' })
 
-const { t, date } = useLanguage()
+const { t, pick, date } = useLanguage()
 const operation = useOperation()
 const can = useCan()
-const problem = ref<MessageKey | null>(null)
-const busy = ref(false)
-
+const shop = useShop()
+const staff = useStaff()
+const { actorName, operationName, targetName } = useActivityText()
+const { done } = useToast()
+const { busy, problem, act } = useAction()
 useHead({ title: () => t('panel.title') })
 
+/** Only how many: the lists themselves are one tap away. */
+const count = (filter: { stock?: 'out' | 'low', missingLanguage?: 'fa' | 'en', missingText?: 'title' | 'description' }) =>
+  operation('catalog.list-products', { ...filter, limit: 1 }).then(({ total }) => total)
+
+const missingTexts = computed(() => (['title', 'description'] as const).flatMap(missingText =>
+  shop.value.settings.languages.enabled.map(missingLanguage => ({ missingLanguage, missingText }))))
+
 const { data, error, refresh } = await useAsyncData('panel-home', async () => {
-  const [settings, draft, versions, audit] = await Promise.all([
+  const [selling, orders, settings, products, out, low, categories, compared, media, waiting, connections, audit, ...missing] = await Promise.all([
+    operation('selling.check', {}),
+    can('orders.read') ? operation('orders.count-waiting', {}) : null,
     operation('settings.get', {}),
-    operation('theme.get-draft', {}),
-    operation('theme.list-versions', { limit: 5 }),
-    can('audit.read') ? operation('audit.list', { limit: 10 }) : [],
+    count({}),
+    count({ stock: 'out' }),
+    count({ stock: 'low' }),
+    operation('catalog.list-categories', {}).then(({ categories }) => categories.length),
+    operation('theme.compare', {}).then(({ count, liveVersion }) => ({ count, liveVersion })),
+    operation('media.list', { missingAlt: true, limit: 1 }).then(({ items }) => items.length),
+    can('mcp.connect') ? operation('approvals.list', { status: 'waiting', limit: 50 }).then(list => list.length) : 0,
+    can('mcp.connect') ? operation('connections.list', {}).then(({ connections }) => connections.length) : 0,
+    can('audit.read') ? operation('audit.list', { limit: 6 }) : [],
+    ...missingTexts.value.map(count),
   ])
-  return { settings, draft, versions, audit }
+  return {
+    selling, orders, named: settings.revision > 0, products, out, low, categories, compared, media, waiting, connections,
+    missing: missingTexts.value.map((filter, index) => ({ ...filter, count: missing[index]! })),
+    audit: audit.map(({ id, operation: name, target, actorLabel, at }) => ({ id, name, target, actorLabel, at })),
+  }
+}, { deep: false })
+
+const attention = computed(() => {
+  const { value } = data
+  if (!value) return []
+  return [
+    { id: 'waiting', count: value.waiting, to: '/panel/approvals', icon: 'approvals' as const, text: t('panel.home.waiting', { count: value.waiting }) },
+    { id: 'out', count: value.out, to: '/panel/stock?stock=out', icon: 'warning' as const, text: t('panel.home.out', { count: value.out }) },
+    { id: 'low', count: value.low, to: '/panel/stock?stock=low', icon: 'stock' as const, text: t('panel.home.low', { count: value.low }) },
+    ...value.missing.map(({ missingLanguage: code, missingText: part, count }) => ({
+      id: `${part}-${code}`, count, to: `/panel/products?missing=${code}&part=${part}`, icon: 'edit' as const,
+      text: t(`panel.home.missing.${part}`, { count, language: LANGUAGES[code].name }),
+    })),
+    { id: 'draft', count: value.compared.count, to: '/panel/theme', icon: 'theme' as const, text: t('panel.theme.unpublished', { count: value.compared.count }) },
+    { id: 'media', count: value.media, to: '/panel/media?alt=missing', icon: 'media' as const, text: t('panel.home.alt') },
+  ].filter(item => item.count > 0)
 })
 
-const name = ref({ ...data.value?.settings.doc.name })
-const style = reactive({ brand: '', mode: 'system' as Theme['style']['mode'] })
-const header = reactive<Pick<Theme['variants']['header'], 'height' | 'menuButton'>>({ height: 'regular', menuButton: 'before-brand' })
-
-watchEffect(() => {
-  const theme = data.value?.draft.theme
-  if (!theme) return
-  Object.assign(style, { brand: theme.style.palette.brand, mode: theme.style.mode })
-  Object.assign(header, { height: theme.variants.header.height, menuButton: theme.variants.header.menuButton })
+const steps = computed(() => {
+  const { value } = data
+  if (!value) return []
+  return [
+    { id: 'name', isDone: value.named, to: '/panel/settings', can: 'settings.write' as const },
+    { id: 'category', isDone: value.categories > 0, to: '/panel/categories/new', can: 'catalog.write' as const },
+    { id: 'product', isDone: value.products > 0, to: '/panel/products/new', can: 'catalog.write' as const },
+    { id: 'delivery', isDone: !value.selling.blockers.includes('no-delivery'), to: '/panel/selling', can: 'settings.write' as const },
+    { id: 'payment', isDone: !value.selling.blockers.some(name => name === 'no-payment' || name === 'only-test-payment'), to: '/panel/payment-methods', can: 'drivers.manage' as const },
+    { id: 'look', isDone: value.compared.liveVersion > 0, to: '/panel/theme', can: 'theme.write' as const },
+    { id: 'agent', isDone: value.connections > 0, to: '/panel/connections', can: 'mcp.connect' as const },
+  ].filter(step => can(step.can))
 })
+/** Somebody's money is waiting for an answer, so this stands above everything else. */
+const warnings = computed(() => [
+  { count: data.value?.orders?.attention ?? 0, to: '/panel/orders?show=attention', text: 'panel.home.money' as const },
+  { count: data.value?.orders?.unknownPayments ?? 0, to: '/panel/unknown-payments', text: 'panel.unknown.count' as const },
+].filter(item => item.count))
+/** The work of the day, before anything about the shop itself. */
+const work = computed(() => [
+  { count: data.value?.orders?.transfer ?? 0, to: '/panel/orders?show=transfer', icon: 'payment' as const, text: 'panel.home.transfer' as const },
+  { count: data.value?.orders?.sending ?? 0, to: '/panel/orders?show=sending', icon: 'orders' as const, text: 'panel.home.sending' as const },
+].filter(item => item.count))
+/** The first steps say the same while a new shop is set up. */
+const stopped = computed(() => data.value && steps.value.every(step => step.isDone || !['product', 'delivery', 'payment'].includes(step.id)) ? data.value.selling : null)
+const left = computed(() => steps.value.filter(step => !step.isDone).length)
 
-async function act(work: () => Promise<unknown>) {
-  busy.value = true
-  problem.value = null
-  try {
-    await work()
-    await refresh()
-  }
-  catch (error) {
-    problem.value = failureMessage(error)
-  }
-  finally {
-    busy.value = false
-  }
-}
-
-const saveSettings = () => act(() => operation('settings.update', {
-  patch: { name: name.value }, expectedRevision: data.value?.settings.revision,
-}))
-const saveDraft = () => act(() => operation('theme.update-draft', {
-  patch: { style: { palette: { brand: style.brand }, mode: style.mode }, variants: { header } },
-  expectedRevision: data.value?.draft.revision,
-}))
-const publish = () => act(() => operation('theme.publish', { expectedRevision: data.value?.draft.revision }))
-const restore = (version: number) => act(() => operation('theme.restore', { version }))
+const loadSample = () => act(async () => {
+  await operation('catalog.load-demo', {})
+  await refresh()
+  done('panel.home.sample.done')
+})
 </script>
 
 <template>
-  <div v-if="error || !data">
-    <FormError :message="failureMessage(error)" />
-    <button
-      class="button"
-      type="button"
-      @click="refresh()"
+  <PanelFailed
+    v-if="error || !data"
+    :error="error"
+    @retry="refresh()"
+  />
+  <div
+    v-else
+    class="stack-wide"
+  >
+    <PanelHeader :title="t('panel.home.title', { name: staff?.name ?? '' })" />
+
+    <NuxtLink
+      v-for="item in warnings"
+      :key="item.to"
+      :to="item.to"
+      class="note note-warning row alert"
     >
-      {{ t('panel.retry') }}
-    </button>
-  </div>
-  <div v-else>
-    <FormError :message="problem" />
+      <PanelIcon name="warning" />
+      <strong class="grow">{{ t(item.text, { count: item.count }) }}</strong>
+      <PanelIcon name="next" />
+    </NuxtLink>
+    <PanelSellingState
+      v-if="stopped"
+      :check="stopped"
+    />
 
-    <form @submit.prevent="saveSettings">
-      <h2>{{ t('panel.settings.title') }}</h2>
-      <label
-        v-for="code in data.settings.doc.languages.enabled"
-        :key="code"
-        class="field"
-      >
-        <span>{{ t('panel.settings.name', { language: LANGUAGES[code].name }) }}</span>
-        <input
-          v-model="name[code]"
-          :dir="LANGUAGES[code].dir"
-          :lang="code"
-          maxlength="80"
-        >
-      </label>
-      <button
-        v-if="can('settings.write')"
-        class="button"
-        :disabled="busy"
-      >
-        {{ t('panel.save') }}
-      </button>
-    </form>
-
-    <form @submit.prevent="saveDraft">
-      <h2>{{ t('panel.theme.title') }} · {{ t('panel.theme.draft', { revision: data.draft.revision }) }}</h2>
-      <label class="field">
-        <span>{{ t('panel.theme.brand') }}</span>
-        <input
-          v-model="style.brand"
-          type="color"
-        >
-      </label>
-      <label class="field">
-        <span>{{ t('panel.theme.mode') }}</span>
-        <select v-model="style.mode">
-          <option value="system">{{ t('shop.mode.system') }}</option>
-          <option value="light">{{ t('shop.mode.light') }}</option>
-          <option value="dark">{{ t('shop.mode.dark') }}</option>
-        </select>
-      </label>
-      <label class="field">
-        <span>{{ t('panel.theme.height') }}</span>
-        <select v-model="header.height">
-          <option
-            v-for="height in (['compact', 'regular', 'tall'] as const)"
-            :key="height"
-            :value="height"
-          >{{ t(`panel.theme.height.${height}`) }}</option>
-        </select>
-      </label>
-      <label class="field">
-        <span>{{ t('panel.theme.menuButton') }}</span>
-        <select v-model="header.menuButton">
-          <option
-            v-for="place in (['before-brand', 'after-brand', 'end'] as const)"
-            :key="place"
-            :value="place"
-          >{{ t(`panel.theme.menuButton.${place}`) }}</option>
-        </select>
-      </label>
-      <ul v-if="data.draft.colorAdjustments.length">
+    <section
+      v-if="work.length"
+      class="card"
+    >
+      <h2>{{ t('panel.orders.title') }}</h2>
+      <ul class="list">
         <li
-          v-for="change in data.draft.colorAdjustments"
-          :key="`${change.mode} ${change.role}`"
+          v-for="item in work"
+          :key="item.to"
         >
-          {{ t(`panel.theme.adjusted.${change.mode}`) }}:
-          {{ t('panel.theme.adjusted', { role: change.role, requested: change.requested, used: change.used }) }}
-        </li>
-      </ul>
-      <button
-        class="button"
-        :disabled="busy"
-      >
-        {{ t('panel.save') }}
-      </button>
-      <button
-        v-if="can('theme.publish')"
-        class="button button-quiet"
-        type="button"
-        :disabled="busy"
-        @click="publish"
-      >
-        {{ t('panel.theme.publish') }}
-      </button>
-    </form>
-
-    <section>
-      <h2>{{ t('panel.theme.versions') }}</h2>
-      <p v-if="!data.versions.length">
-        {{ t('panel.theme.versions.none') }}
-      </p>
-      <ul>
-        <li
-          v-for="(item, index) in data.versions"
-          :key="item.version"
-        >
-          {{ t('panel.theme.version', { version: item.version }) }} · {{ date(item.publishedAt, { time: true }) }}
-          <strong v-if="index === 0">{{ t('panel.theme.live') }}</strong>
-          <button
-            class="button button-quiet"
-            type="button"
-            :disabled="busy"
-            @click="restore(item.version)"
+          <NuxtLink
+            :to="item.to"
+            class="item"
           >
-            {{ t('panel.theme.restore') }}
-          </button>
+            <PanelIcon :name="item.icon" />
+            <span class="item-text">{{ t(item.text, { count: item.count }) }}</span>
+            <PanelIcon name="next" />
+          </NuxtLink>
         </li>
       </ul>
     </section>
 
-    <section v-if="data.audit.length">
-      <h2>{{ t('panel.audit.title') }}</h2>
-      <ul>
+    <section
+      v-if="left"
+      class="card"
+    >
+      <h2>{{ t('panel.home.steps') }}</h2>
+      <p
+        v-if="!stopped && !data.selling.ready"
+        class="note"
+      >
+        {{ t('panel.home.steps.closed') }}
+      </p>
+      <ol class="list">
+        <li
+          v-for="step in steps"
+          :key="step.id"
+        >
+          <NuxtLink
+            :to="step.to"
+            class="item"
+          >
+            <span
+              class="mark"
+              :class="{ checked: step.isDone }"
+            ><PanelIcon
+              v-if="step.isDone"
+              name="check"
+            /></span>
+            <span class="item-text">
+              <strong>{{ t(`panel.home.step.${step.id as 'name'}`) }}</strong>
+              <span
+                v-if="step.isDone"
+                class="visually-hidden"
+              >{{ t('panel.home.step.done') }}</span>
+              <small v-else>{{ t(`panel.home.step.${step.id as 'name'}.text`) }}</small>
+            </span>
+            <PanelIcon name="next" />
+          </NuxtLink>
+        </li>
+      </ol>
+      <div
+        v-if="!data.products && can('catalog.write')"
+        class="note stack"
+      >
+        <p>{{ t('panel.home.sample.text') }}</p>
+        <FormError :message="problem" />
+        <button
+          class="button button-quiet start"
+          type="button"
+          :disabled="busy"
+          @click="loadSample"
+        >
+          {{ t(busy ? 'panel.home.sample.busy' : 'panel.home.sample') }}
+        </button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>{{ t('panel.home.attention') }}</h2>
+      <p
+        v-if="!attention.length"
+        class="muted"
+      >
+        {{ t('panel.home.attention.none') }}
+      </p>
+      <ul class="list">
+        <li
+          v-for="item in attention"
+          :key="item.id"
+        >
+          <NuxtLink
+            :to="item.to"
+            class="item"
+          >
+            <PanelIcon :name="item.icon" />
+            <span class="item-text">{{ item.text }}</span>
+            <PanelIcon name="next" />
+          </NuxtLink>
+        </li>
+      </ul>
+    </section>
+
+    <section
+      v-if="data.audit.length"
+      class="card"
+    >
+      <div class="row">
+        <h2 class="grow">
+          {{ t('panel.audit.title') }}
+        </h2>
+        <NuxtLink to="/panel/activity">
+          {{ t('panel.home.activity.all') }}
+        </NuxtLink>
+      </div>
+      <ul class="list">
         <li
           v-for="row in data.audit"
           :key="row.id"
+          class="item"
         >
-          <bdi>{{ row.operation }}</bdi> · <bdi>{{ row.target }}</bdi> · <bdi>{{ row.actorLabel }}</bdi> · {{ date(row.at, { time: true }) }}
+          <span class="item-text">
+            {{ operationName(row.name) }} · <bdi>{{ targetName(row.target) }}</bdi>
+            <small><bdi>{{ actorName(row.actorLabel) }}</bdi> · {{ date(row.at, { time: true }) }}</small>
+          </span>
         </li>
       </ul>
     </section>
+    <p class="muted">
+      {{ t('panel.home.shop', { name: pick(shop.settings.name), count: data.products }) }}
+    </p>
   </div>
 </template>
 
 <style scoped>
-form, section { margin-block-end: calc(var(--space) * 2); }
+.mark { display: grid; flex: none; place-items: center; inline-size: 2rem; block-size: 2rem; border: 2px solid var(--color-border-control); border-radius: 50%; }
+.mark.checked { border-color: var(--color-success); background: var(--color-success); color: var(--color-on-success); }
+.start { justify-self: start; }
+.panel .alert { min-block-size: 64px; border: 2px solid var(--color-danger); text-decoration: none; }
 </style>

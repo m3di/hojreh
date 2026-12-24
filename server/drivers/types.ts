@@ -150,5 +150,7 @@ export interface DriverDefinition<Kind extends DriverKind = DriverKind, Shape ex
   testOnly?: boolean
   /** The same for a driver that is only real with some settings, such as without a provider's sandbox. */
   isTest?(settings: z.output<z.ZodObject<Shape>>, runtime: DriverRuntime): boolean
+  /** Works without being turned on, so the panel offers no switch. */
+  alwaysOn?: boolean
   create(settings: z.output<z.ZodObject<Shape>>, runtime: DriverRuntime): DriverKinds[Kind]['driver']
 }
