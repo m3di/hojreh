@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
 ### Added
 - Alerts: staff get a message in Telegram about new orders, transfers that customers say they sent, money that needs attention
   and low stock, each switched per person or group, in Persian or English. The panel connects a chat with a link that works
