@@ -293,9 +293,12 @@ try {
     await check(shop, memory)
     absent.clear()
     await work(shop, 'Changed after going back')
-    // Its worker looks every five seconds. A job that it does not know must neither stay for good nor stop the others.
-    await new Promise(done => setTimeout(done, 6000))
-    await first.sql('do $$ begin if exists (select from jobs where type = \'alert.deliver\') then raise exception \'a job of the newer version is left\'; end if; end $$')
+    if (soldBefore) {
+      // Its worker looks every five seconds. A job that it does not know must neither stay for good nor stop the others.
+      // Versions that could not sell have no worker, so there it waits for the next upgrade.
+      await new Promise(done => setTimeout(done, 6000))
+      await first.sql('do $$ begin if exists (select from jobs where type = \'alert.deliver\') then raise exception \'a job of the newer version is left\'; end if; end $$')
+    }
     memory = await remember(shop)
     step('the earlier version runs on the new database, reads and writes')
   }
