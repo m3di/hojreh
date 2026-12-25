@@ -14,16 +14,17 @@ Lab conditions: mid-range mobile profile, simulated 4G, demo catalog.
 | Interaction to Next Paint (field) | under 100 ms |
 | Cumulative Layout Shift | under 0.02 |
 | Storefront JavaScript, compressed | under 120 KB per page |
-| Fonts, first view | at most 2 files, under 100 KB |
+| Fonts, first view | under 100 KB |
 
 ## Loading
 
-- Public pages are server-rendered and cached, then refreshed when their data changes. Price and stock
+- Public pages are server-rendered and compressed. Caching them is planned; until then each request reads the database. Price and stock
   are always checked again in the basket and at checkout.
 - Links are prefetched when the visitor shows intent, and not when data saving is on.
 - Images are responsive and modern format, with stored dimensions and a small placeholder. The main image
   loads first; those below the fold load late.
-- Fonts are self-hosted and subset, with size-matched fallbacks.
+- Fonts are self-hosted and subset, with size-matched fallbacks. `scripts/fonts/` makes the files and lists their characters.
+- Scripts load with low priority, after fonts and the main image.
 - Admin code never ships to the storefront.
 
 ## No jumps

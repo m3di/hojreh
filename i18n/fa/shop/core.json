@@ -1,0 +1,16 @@
+{
+  "shop.menu.open": "باز کردن منو",
+  "shop.menu.close": "بستن",
+  "shop.menu.title": "منو",
+  "shop.home": "خانه",
+  "shop.home.empty": "این فروشگاه به‌زودی باز می‌شود.",
+  "shop.language": "زبان",
+  "shop.mode": "حالت نمایش",
+  "shop.mode.light": "روشن",
+  "shop.mode.dark": "تیره",
+  "shop.mode.system": "هماهنگ با دستگاه",
+  "shop.mode.switch": "جابه‌جایی بین روشن و تیره",
+  "shop.error.notFound": "این صفحه پیدا نشد.",
+  "shop.error.other": "مشکلی پیش آمد. کمی بعد دوباره امتحان کنید.",
+  "shop.error.back": "بازگشت به خانه"
+}

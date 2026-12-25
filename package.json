@@ -1,0 +1,54 @@
+{
+  "name": "hojreh",
+  "version": "0.1.0",
+  "description": "An open source online shop you can run with your own AI agent",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.15.0"
+  },
+  "scripts": {
+    "dev": "node scripts/with-postgres.ts nuxt dev",
+    "build": "nuxt build",
+    "start": "node .output/server/index.mjs",
+    "smoke": "node scripts/smoke.ts",
+    "upgrade": "node scripts/upgrade.ts",
+    "release": "node scripts/release.ts prepare",
+    "lint": "eslint .",
+    "typecheck": "nuxt typecheck && tsc --noEmit -p tsconfig.tools.json",
+    "test": "vitest run",
+    "postinstall": "nuxt prepare"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "drizzle-orm": "^0.45.4",
+    "h3": "^1.15.11",
+    "nuxt": "^4.7.1",
+    "pg": "^8.23.1",
+    "sharp": "^0.35.6",
+    "vue": "^3.5.48",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@nuxt/eslint-config": "^1.17.0",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "embedded-postgres": "^18.7.0-beta.19",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.4"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "@embedded-postgres/linux-x64": true
+  },
+  "overrides": {
+    "tar": "^8.2.0",
+    "readdir-glob": {
+      "minimatch": "^11.0.22"
+    }
+  }
+}

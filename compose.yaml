@@ -1,0 +1,133 @@
+# One shop: the app, its PostgreSQL, and Caddy for HTTPS. Copy .env.example to .env and fill it in first.
+# To upgrade: docker compose pull && docker compose up -d
+# The guide is docs/deployment.md.
+
+x-shared: &shared
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  app:
+    <<: *shared
+    image: ${HOJREH_IMAGE:-ghcr.io/m3di/hojreh}:${HOJREH_VERSION:-latest}
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${HOJREH_LISTEN:-127.0.0.1:3000}:3000"
+    environment:
+      DATABASE_URL: postgres://hojreh:${POSTGRES_PASSWORD:?set it in .env}@db:5432/hojreh
+      HOJREH_URL: ${HOJREH_URL:?set it in .env}
+      HOJREH_SECRET_KEY: ${HOJREH_SECRET_KEY:?set it in .env}
+      HOJREH_SETUP_TOKEN: ${HOJREH_SETUP_TOKEN:-}
+      HOJREH_TRUST_PROXY: ${HOJREH_TRUST_PROXY:-false}
+      HOJREH_TEST_PAYMENTS: ${HOJREH_TEST_PAYMENTS:-false}
+      HOJREH_BACKUPS_KEPT: ${HOJREH_BACKUPS_KEPT:-7}
+      HOJREH_BACKUP_BEFORE_UPGRADE: ${HOJREH_BACKUP_BEFORE_UPGRADE:-true}
+      HOJREH_UPDATE_CHECK: ${HOJREH_UPDATE_CHECK:-true}
+    volumes:
+      - data:/data
+    cap_drop: [ALL]
+    # Measured: 600 MB with four 49-megapixel photos and 20 visitors at once, and 100 MB more during a backup. The limits
+    # together stay below 2 GB.
+    mem_limit: 1g
+    stop_grace_period: 30s
+
+  db:
+    <<: *shared
+    # The app has the backup programs of the same major version. The Debian release stays the same too: another one can
+    # sort text differently, and indexes would then have to be built again.
+    image: postgres:18-trixie
+    environment:
+      POSTGRES_USER: hojreh
+      POSTGRES_DB: hojreh
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    volumes:
+      # PostgreSQL 18 keeps its files in a folder per major version below this one.
+      - postgres:/var/lib/postgresql
+    mem_limit: 512m
+    shm_size: 128m
+    stop_grace_period: 1m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hojreh -d hojreh"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # HTTPS with certificates that renew themselves. Runs when .env has COMPOSE_PROFILES=https.
+  caddy:
+    <<: *shared
+    profiles: [https]
+    image: caddy:2
+    depends_on: [app]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      # The certificates. Losing them often runs into the limits of the certificate authority.
+      - caddy:/data
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+
+networks:
+  default:
+    # Without this, all visitors with IPv6 seem to have one address, and share their limits for sign-ins and orders.
+    enable_ipv6: ${HOJREH_IPV6:-true}
+
+configs:
+  caddyfile:
+    content: |
+      {
+        servers {
+          timeouts {
+            read_header 30s
+            # A large video on a slow line. The app has a shorter limit for everything else.
+            read_body 1h
+            idle 5m
+          }
+        }
+        # Caddy logs no requests, but its errors name the address. Preview links, orders, uploads and returns from a payment have
+        # a secret in it.
+        log {
+          format filter {
+            request>uri regexp "([?]|/payments/return/).*" ""
+            request>headers delete
+            resp_headers delete
+          }
+        }
+      }
+      ${HOJREH_URL} {
+        @upload path /api/panel/media /api/upload
+        request_body @upload {
+          max_size 201MB
+        }
+        @other not path /api/panel/media /api/upload
+        request_body @other {
+          max_size 5MB
+        }
+        # Browsers then use only HTTPS for this address.
+        header Strict-Transport-Security "max-age=${HOJREH_HSTS_SECONDS:-86400}"
+        # Adds X-Forwarded-For with the visitor's address and passes streams on at once.
+        reverse_proxy app:3000 {
+          # During an upgrade visitors wait for the new version instead of seeing an error.
+          lb_try_duration 60s
+          lb_try_interval 500ms
+        }
+      }
+
+volumes:
+  data:
+  postgres:
+  caddy:

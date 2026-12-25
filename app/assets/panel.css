@@ -1,0 +1,114 @@
+/* The panel's own look. Only `layouts/panel.vue` loads it, and every rule stays inside `.panel`. */
+.panel { font-size: 1rem; line-height: 1.6; }
+.panel h1, .panel h2, .panel h3 { margin: 0; text-wrap: balance; }
+.panel h1 { font-size: 1.5rem; }
+.panel h2 { font-size: 1.125rem; }
+.panel h3 { font-size: 1rem; }
+.panel p { margin: 0; text-wrap: pretty; }
+.panel ul:not([class]), .panel ol:not([class]) { margin: 0; padding-inline-start: 1.25rem; }
+.panel small, .panel .small { font-size: 0.875rem; }
+.panel fieldset { min-inline-size: 0; }
+
+.panel .muted { color: var(--color-text-muted); }
+.panel .stack { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.panel .stack-wide { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
+.panel .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.panel .grow { flex: 1 1 12rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.panel .end { margin-inline-start: auto; }
+.panel .columns { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); align-items: start; }
+
+.panel .card {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface-raised);
+}
+@media (min-width: 48rem) { .panel .card { padding: 1.25rem; } }
+
+.panel .note { padding: 0.75rem 1rem; border-radius: 10px; background: var(--color-surface-sunken); }
+.panel .note-warning { background: var(--color-danger-soft); color: var(--color-on-danger-soft); }
+.panel .note-good { background: var(--color-success-soft); color: var(--color-on-success-soft); }
+
+.panel .badge {
+  display: inline-block;
+  padding: 0.05rem 0.55rem;
+  border-radius: 999px;
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.panel .badge-good { background: var(--color-success-soft); color: var(--color-on-success-soft); }
+.panel .badge-bad { background: var(--color-danger-soft); color: var(--color-on-danger-soft); }
+.panel .badge-brand { background: var(--color-primary-soft); color: var(--color-on-primary-soft); }
+
+/* Buttons */
+.panel .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-block-size: 44px;
+  padding: 0.25rem 1.125rem;
+  border: 1px solid var(--color-primary);
+  border-radius: 10px;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+}
+.panel .button-quiet { border-color: var(--color-border-control); background: var(--color-surface-raised); color: var(--color-text); font-weight: 500; }
+.panel .button-danger { border-color: var(--color-danger); background: var(--color-danger); color: var(--color-on-danger); }
+.panel .button-icon { inline-size: 44px; padding: 0; border-color: transparent; background: transparent; color: var(--color-text); }
+.panel .button:disabled { opacity: 0.45; cursor: default; }
+.panel .button-link { min-block-size: 44px; padding: 0; border: 0; background: none; color: var(--color-primary-text); text-decoration: underline; cursor: pointer; }
+@media (hover: hover) {
+  .panel .button-quiet:hover:enabled, .panel a.button-quiet:hover, .panel .button-icon:hover:enabled, .panel a.button-icon:hover { background: var(--color-surface-sunken); }
+}
+
+/* Fields */
+.panel .field { display: grid; gap: 0.25rem; margin: 0; min-inline-size: 0; }
+.panel .field-label { font-weight: 600; }
+.panel :is(input:not([type='checkbox'], [type='radio'], [type='color'], [type='file'], [type='range'], .visually-hidden), select, textarea) {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--color-border-control);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  /* Below 16px, phones zoom into the field. */
+  font: inherit;
+}
+.panel textarea { min-block-size: 7rem; resize: vertical; field-sizing: content; max-block-size: 60vh; }
+.panel [aria-invalid='true'] { border-color: var(--color-danger); outline-color: var(--color-danger); }
+.panel ::placeholder { color: var(--color-text-muted); opacity: 1; }
+.panel .problem { color: var(--color-danger-text); font-size: 0.9375rem; }
+.panel .check { display: flex; align-items: center; gap: 0.75rem; min-block-size: 44px; cursor: pointer; }
+.panel .check input { flex: none; inline-size: 1.25rem; block-size: 1.25rem; margin: 0; accent-color: var(--color-primary); }
+
+/* Lists of things: a picture, some text and what can be done */
+.panel .list { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.panel .list > li { border-block-end: 1px solid var(--color-border); }
+.panel .list > li:last-child { border-block-end: 0; }
+.panel .list.card { gap: 0; padding: 0.25rem 1rem; }
+.panel .item { display: flex; align-items: center; gap: 0.75rem; min-block-size: 64px; padding-block: 0.5rem; color: inherit; text-decoration: none; }
+.panel .item-text { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.panel .item-text > small { display: block; color: var(--color-text-muted); }
+
+/* What is dragged, and where it would land */
+.panel [data-drag-handle] { cursor: grab; touch-action: none; }
+.panel [data-dragging] { opacity: 0.4; }
+.panel [data-drop='before'] { box-shadow: 0 -3px 0 var(--color-primary); }
+.panel [data-drop='after'] { box-shadow: 0 3px 0 var(--color-primary); }
+.panel [data-drop='inside'] { box-shadow: inset 0 0 0 3px var(--color-primary); }
+
+.panel summary { min-block-size: 44px; align-content: center; cursor: pointer; font-weight: 600; }
+.panel.dialog::backdrop { background: rgb(0 0 0 / 0.45); }
