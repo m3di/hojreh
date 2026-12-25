@@ -81,7 +81,15 @@ const clientMetadata = z.object({
   client_name: z.string().max(500).transform(cleanName).optional(),
   redirect_uris: z.array(z.string()).min(1).max(10),
   token_endpoint_auth_method: z.string().optional(),
+  token_endpoint_auth_methods_supported: z.array(z.string()).max(20).optional(),
 })
+
+/**
+ * Whether a client can do without a secret or a key of its own, which is all that this server offers. When a document lists its methods,
+ * the single one is only what the client likes best: ChatGPT prefers a key and also takes `none`.
+ */
+const canBePublic = (client: z.output<typeof clientMetadata>) =>
+  (client.token_endpoint_auth_methods_supported ?? [client.token_endpoint_auth_method ?? 'none']).includes('none')
 
 const authorizeParams = z.object({
   response_type: z.literal('code'),
@@ -116,7 +124,7 @@ export function createOAuth(db: Database, options: { url: string, fetchDocument?
     }
     const parsed = clientMetadata.extend({ client_id: z.literal(id) }).safeParse(document)
     const name = parsed.data?.client_name
-    if (!parsed.success || !name || (parsed.data.token_endpoint_auth_method ?? 'none') !== 'none') {
+    if (!parsed.success || !name || !canBePublic(parsed.data)) {
       throw new OperationError('invalid_input', 'The app\'s description is not valid', { reason: 'client_invalid' })
     }
     const client = { id, name, redirectUris: parsed.data.redirect_uris.filter(isAllowedRedirect), host: new URL(id).host }

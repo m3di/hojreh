@@ -23,6 +23,12 @@ claude mcp add --transport http shop https://shop.example/mcp
 
 Then enter `/mcp` in Claude Code and sign in.
 
+## ChatGPT
+
+Where your plan allows adding a custom MCP server, enter the address as its server URL, keep **OAuth**, and create it. The shop's
+panel opens; sign in and allow it. Version 0.2.0 and older refuse ChatGPT, unless you choose dynamic client registration (DCR) under its
+advanced sign-in settings.
+
 ## Agents without sign-in
 
 Create a personal token in the panel under **Connections**. It is shown once. The agent sends it with every request:

@@ -84,7 +84,7 @@ export function fetchClientDocument(id: string): Promise<unknown> {
 }
 
 /**
- * Claude's own documents, as published on 2026-12-23. Used only when the server cannot reach them, because some
+ * The documents of Claude and ChatGPT, as published on 2026-12-23 and 2026-12-25. Used only when the server cannot reach them, because some
  * servers have no open route abroad and a shop must not depend on a foreign service.
  */
 export const KNOWN_DOCUMENTS: Record<string, unknown> = {
@@ -99,5 +99,12 @@ export const KNOWN_DOCUMENTS: Record<string, unknown> = {
     client_name: 'Claude Code',
     redirect_uris: ['http://localhost/callback', 'http://127.0.0.1/callback'],
     token_endpoint_auth_method: 'none',
+  },
+  'https://chatgpt.com/oauth/client.json': {
+    client_id: 'https://chatgpt.com/oauth/client.json',
+    client_name: 'ChatGPT',
+    redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
+    token_endpoint_auth_method: 'private_key_jwt',
+    token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
   },
 }
