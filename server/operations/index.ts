@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import { alertsOperations } from './alerts'
 import { auditOperations } from './audit'
 import type { AnyOperation, Operation } from './define'
 import { driverOperations } from './drivers'
@@ -31,6 +32,7 @@ const all = [
   ...sellingOperations,
   ...ordersOperations,
   ...paymentsOperations,
+  ...alertsOperations,
   ...systemOperations,
 ] as const
 

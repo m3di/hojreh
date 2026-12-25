@@ -1,5 +1,6 @@
 import type { Readable } from 'node:stream'
 import type { z } from 'zod'
+import type { AlertProblem, AlertTarget } from '../../shared/alerts'
 import type { Money } from '../../shared/money'
 import type { PaymentFlow } from '../../shared/orders'
 import type { Translated } from '../../shared/translated'
@@ -13,6 +14,8 @@ export interface DriverRuntime {
   testDrivers?: boolean
   /** Tests only: a fake Zarinpal on this machine. */
   zarinpalUrl?: string
+  /** Tests only: a stand-in for Telegram on this machine. */
+  telegramUrl?: string
 }
 
 // Payment
@@ -75,16 +78,69 @@ export interface PaymentDriver {
 
 export interface Message {
   to: string
+  /** Plain text. A driver never reads marks for bold and the like in it, because customers wrote some of it. */
   text: string
   /** Never deliver after this time. */
   expiresAt: Date
+  /** Others may arrive without a sound. */
   urgent: boolean
 }
 
 export type DeliveryStatus = 'queued' | 'sent' | 'delivered' | 'failed' | 'expired'
 
+/**
+ * Why a messenger did not do what was asked. Its text must never hold a token, nor an address with one, and there is no `cause`:
+ * errors are logged.
+ */
+export class MessagingError extends Error {
+  constructor(
+    /**
+     * `gone`: this recipient cannot be written to, such as after blocking the bot. `refused`: this recipient did not get it, for a
+     * reason the driver does not know; it may pass. Both say nothing about others. `slow-down`: too many messages.
+     */
+    readonly kind: AlertProblem | 'gone' | 'refused' | 'slow-down',
+    message: string,
+    readonly details: {
+      /** The message may have arrived all the same. */
+      maybeSent?: boolean
+      retryAfterSeconds?: number
+      /** The recipient has another address now. */
+      movedTo?: string
+    } = {},
+  ) {
+    super(message)
+    this.name = 'MessagingError'
+  }
+}
+
+/** Somebody opened a link of the shop in the messenger. Nothing else that people write leaves the driver. */
+export interface OpenedLink {
+  code: string
+  address: string
+  target: AlertTarget
+  /** What the person or group calls itself. Anyone can write anything there. */
+  name: string
+}
+
+/** For a messenger whose recipients cannot simply be typed in, as a phone number can. */
+export interface MessengerConnect {
+  /** The account that the shop writes as. Fails when the settings do not work. */
+  account(): Promise<{ id: string, name: string }>
+  /** Where a person opens the messenger, which then hands `code` to the shop. A code has up to 64 letters, digits, `_` and `-`. */
+  link(account: string, code: string, target: AlertTarget): string
+  /** The next links that were opened. `next` goes into the following call, and says that everything before is dealt with. */
+  opened(after: number | null): Promise<{ links: OpenedLink[], next: number | null, more: boolean }>
+}
+
 export interface MessagingDriver {
+  /** The longest text, as `length` counts it. Whoever writes the message shortens it, because only they know what matters in it. */
+  maxText?: number
+  /** How many messages one group may get in a minute. */
+  groupPerMinute?: number
+  /** Throws a `MessagingError` when the message was not accepted, or when nobody knows. */
   send(message: Message): Promise<{ id: string, status: DeliveryStatus }>
+  /** Present only with the `connect` capability. */
+  connect?: MessengerConnect
   /** Present only with the `delivery-status` capability. */
   status?(id: string): Promise<DeliveryStatus>
 }
@@ -136,7 +192,7 @@ export interface StorageDriver {
 
 export interface DriverKinds {
   payment: { driver: PaymentDriver, capability: 'refund' }
-  messaging: { driver: MessagingDriver, capability: 'delivery-status' }
+  messaging: { driver: MessagingDriver, capability: 'delivery-status' | 'connect' }
   shipping: { driver: ShippingDriver, capability: 'tracking' }
   storage: { driver: StorageDriver, capability: never }
 }
@@ -148,7 +204,10 @@ export interface DriverDefinition<Kind extends DriverKind = DriverKind, Shape ex
   id: string
   name: Required<Translated>
   capabilities: DriverKinds[Kind]['capability'][]
-  /** Flat object. Mark secrets with `secretField()`; they must be top-level fields. */
+  /**
+   * Flat object. Mark secrets with `secretField()`; they must be top-level fields. Mark a setting that decides which server they are
+   * sent to with `secretsGoTo()`.
+   */
   settings: z.ZodObject<Shape>
   /** Only for trying things out: the panel must warn when it is enabled. */
   testOnly?: boolean

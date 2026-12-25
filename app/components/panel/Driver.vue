@@ -3,7 +3,7 @@ import type { OperationInput, OperationOutput } from '~~/server/operations'
 import type { Serialized } from '~/composables/useOperation'
 import { readForm } from '~/forms/fields'
 import type { JsonSchema } from '~/forms/fields'
-import { faultProblems, findFaults, startValue, toInput } from '~/forms/values'
+import { faultProblems, findFaults, isMoved, startValue, toInput } from '~/forms/values'
 import type { Problem } from '~/utils/failure'
 
 /** The settings of one driver, from its own description. Secrets can be set and replaced here, and never read. */
@@ -37,6 +37,8 @@ const start = {
   revision: 0,
   doc: { enabled: props.driver.enabled, settings: { ...startValue(form) as object, ...props.driver.settings }, secrets: noSecrets() },
 }
+const isNeededAgain = (key: string, { settings, secrets }: DriverForm) => secrets[key] === ''
+  && (stored.value.includes(key) || lost.value.includes(key)) && isMoved(form, props.driver.destinationFields, original.value.settings, settings)
 const { form: doc, original, dirty, busy, problem, problems, submit, discard } = useEditor<DriverForm>({
   start,
   // Drivers have no revision, so nothing is ever out of date.
@@ -49,6 +51,8 @@ const { form: doc, original, dirty, busy, problem, problems, submit, discard } =
       ? Object.fromEntries(secretFields.filter(field => !field.optional && !secrets[field.key] && (secrets[field.key] === null || !stored.value.includes(field.key)))
           .map(field => [`secrets.${field.key}`, { key: 'errors.issue.required' as const }]))
       : {},
+    ...Object.fromEntries(secretFields.filter(field => isNeededAgain(field.key, { enabled, settings, secrets }))
+      .map(field => [`secrets.${field.key}`, { key: 'errors.reason.secret_needed_again' as const }])),
   }),
   explain: error => Object.fromEntries(Object.entries(fieldProblems(error))
     .map(([path, value]) => [`${props.driver.secretFields.includes(path) ? 'secrets' : 'settings'}.${path}`, value])),
@@ -138,7 +142,7 @@ async function save() {
       :key="field.key"
       v-slot="{ field: bind }"
       :label="text.label(field, scope)"
-      :hint="t(doc.secrets[field.key] === null ? 'panel.drivers.secret.removed' : stored.includes(field.key) ? 'panel.drivers.secret.stored' : lost.includes(field.key) ? 'panel.drivers.secret.lost' : 'panel.drivers.secret.empty')"
+      :hint="t(doc.secrets[field.key] === null ? 'panel.drivers.secret.removed' : isNeededAgain(field.key, doc) ? 'errors.reason.secret_needed_again' : stored.includes(field.key) ? 'panel.drivers.secret.stored' : lost.includes(field.key) ? 'panel.drivers.secret.lost' : 'panel.drivers.secret.empty')"
       :problem="problems[`secrets.${field.key}`]"
     >
       <input

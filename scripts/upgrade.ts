@@ -277,6 +277,9 @@ try {
   }
   const { doc: { delivery } } = await shop.operation('selling.get')
   await shop.operation('selling.update', { patch: { delivery: [...delivery, { id: 'freight', name: { en: 'Freight' }, priceType: 'collect' }] } })
+  // Switched off, so that nothing here ever writes to the real Telegram.
+  await shop.operation('drivers.configure', { kind: 'messaging', id: 'telegram', enabled: false, patch: { token: '123456789:AAFakeTokenOnlyForTests_abcdefghijk' } })
+  await first.sql('insert into alert_recipients (driver, address, target, name, language, kinds) values (\'telegram\', \'42\', \'person\', \'Sample\', \'en\', \'{order}\')')
   memory = await remember(shop)
   assert.equal(memory.orders?.length, 2)
   const refusal = await first.start(versions.old).then(() => null, (error: Error) => error.message)
@@ -286,9 +289,13 @@ try {
   }
   else {
     for (const path of missing) absent.add(path)
+    await first.sql('insert into jobs (type, key, payload) values (\'alert.deliver\', \'order:1\', \'{"event":"order:1","kinds":["order"],"data":{"order":1},"at":"2026-12-25T00:00:00Z"}\')')
     await check(shop, memory)
     absent.clear()
     await work(shop, 'Changed after going back')
+    // Its worker looks every five seconds. A job that it does not know must neither stay for good nor stop the others.
+    await new Promise(done => setTimeout(done, 6000))
+    await first.sql('do $$ begin if exists (select from jobs where type = \'alert.deliver\') then raise exception \'a job of the newer version is left\'; end if; end $$')
     memory = await remember(shop)
     step('the earlier version runs on the new database, reads and writes')
   }

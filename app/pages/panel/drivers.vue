@@ -5,8 +5,8 @@ const { t } = useLanguage()
 const operation = useOperation()
 useHead({ title: () => t('panel.drivers.title') })
 const { data: drivers, error, refresh } = await useAsyncData('panel-drivers', () => operation('drivers.list', {}), { deep: false })
-/** Ways to pay have a page of their own. */
-const KINDS = ['messaging', 'shipping', 'storage'] as const
+/** Ways to pay and messages to staff have pages of their own. */
+const KINDS = ['shipping', 'storage'] as const
 const groups = computed(() => KINDS.map(kind => ({ kind, items: drivers.value?.filter(driver => driver.kind === kind) ?? [] })).filter(({ items }) => items.length))
 </script>
 

@@ -1,3 +1,4 @@
+import { alertsPermissions } from './alerts'
 import { catalogPermissions } from './catalog'
 import { corePermissions } from './core'
 import { mcpPermissions } from './mcp'
@@ -18,6 +19,7 @@ const all = {
   ...mcpPermissions,
   ...ordersPermissions,
   ...paymentsPermissions,
+  ...alertsPermissions,
 }
 
 export type Permission = keyof typeof all

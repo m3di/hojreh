@@ -188,7 +188,10 @@ query after the one that locks: a query that waited for a lock still sees reserv
 
 ## Background jobs
 
-Payment checks, the daily comparison with the provider's list, the end of unpaid orders and the cleanup of baskets run as Postgres-backed jobs (`server/jobs/`), and
-messages and feeds will. They are tried again after a failure, without giving up. A job is queued in the same transaction as the change that caused it.
+Payment checks, the daily comparison with the provider's list, the end of unpaid orders and the cleanup of baskets run as Postgres-backed jobs (`server/jobs/`), as do
+alerts to staff; feeds will. They are tried again after a failure, without giving up. A job is queued in the same transaction as the change that caused it.
 A worker has a job for two minutes: if it stops, another one takes over, so a job can run twice and must not mind. Its
 data holds references only.
+
+Alerts (`server/alerts/`) are the exception to never giving up: they end after a day. `saveOrder` works out from each change of an order
+whether staff want to know, so no place can forget it. Only a job is written there: the order never waits for a messenger.

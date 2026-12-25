@@ -21,7 +21,7 @@ const missingTexts = computed(() => (['title', 'description'] as const).flatMap(
   shop.value.settings.languages.enabled.map(missingLanguage => ({ missingLanguage, missingText }))))
 
 const { data, error, refresh } = await useAsyncData('panel-home', async () => {
-  const [selling, orders, settings, products, out, low, categories, compared, media, waiting, connections, audit, ...missing] = await Promise.all([
+  const [selling, orders, settings, products, out, low, categories, compared, media, waiting, connections, alerts, audit, ...missing] = await Promise.all([
     operation('selling.check', {}),
     can('orders.read') ? operation('orders.count-waiting', {}) : null,
     operation('settings.get', {}),
@@ -33,11 +33,13 @@ const { data, error, refresh } = await useAsyncData('panel-home', async () => {
     operation('media.list', { missingAlt: true, limit: 1 }).then(({ items }) => items.length),
     can('mcp.connect') ? operation('approvals.list', { status: 'waiting', limit: 50 }).then(list => list.length) : 0,
     can('mcp.connect') ? operation('connections.list', {}).then(({ connections }) => connections.length) : 0,
+    can('alerts.read') ? operation('alerts.list', {}) : null,
     can('audit.read') ? operation('audit.list', { limit: 6 }) : [],
     ...missingTexts.value.map(count),
   ])
   return {
     selling, orders, named: settings.revision > 0, products, out, low, categories, compared, media, waiting, connections,
+    alerts: { broken: alerts?.lasting ? 1 : 0, unreachable: alerts?.on ? alerts.recipients.filter(item => !item.reachable).length : 0 },
     missing: missingTexts.value.map((filter, index) => ({ ...filter, count: missing[index]! })),
     audit: audit.map(({ id, operation: name, target, actorLabel, at }) => ({ id, name, target, actorLabel, at })),
   }
@@ -55,6 +57,8 @@ const attention = computed(() => {
       text: t(`panel.home.missing.${part}`, { count, language: LANGUAGES[code].name }),
     })),
     { id: 'open', count: value.orders?.open ?? 0, to: '/panel/orders?show=open', icon: 'payment' as const, text: t('panel.home.open', { count: value.orders?.open ?? 0 }) },
+    { id: 'alerts', count: value.alerts.broken, to: '/panel/alerts', icon: 'alerts' as const, text: t('panel.home.alerts') },
+    { id: 'unreachable', count: value.alerts.unreachable, to: '/panel/alerts', icon: 'alerts' as const, text: t('panel.home.unreachable', { count: value.alerts.unreachable }) },
     { id: 'draft', count: value.compared.count, to: '/panel/theme', icon: 'theme' as const, text: t('panel.theme.unpublished', { count: value.compared.count }) },
     { id: 'media', count: value.media, to: '/panel/media?alt=missing', icon: 'media' as const, text: t('panel.home.alt') },
   ].filter(item => item.count > 0)

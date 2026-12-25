@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { referenceField, toReference } from '../../../shared/references'
 import { stockMovements, stockReservations, variants } from '../../db/schema'
+import { raiseAlert } from '../../alerts/raise'
 import { actorLabel } from '../actor'
 import type { OperationContext, ReviewContext } from '../define'
 import { defineOperation } from '../define'
@@ -90,6 +91,12 @@ export async function moveStock(ctx: OperationContext, changes: StockChange[], r
     await ctx.db.insert(stockMovements).values(moved.map(({ id, after, change }) => ({
       variantId: id, at: ctx.now, change, stockAfter: after, reason, note: note || null, actorLabel: actorLabel(ctx.actor),
     })))
+    // Only what customers buy. Whoever counts the shelf sees the numbers anyway.
+    const free = (id: number, stock: number) => stock - (held.get(id) ?? 0)
+    const low = reason === 'sold' ? moved.filter(({ id, before, after }) => free(id, before) > LOW_STOCK && free(id, after) <= LOW_STOCK) : []
+    const out = reason === 'sold' ? moved.filter(({ id, before, after }) => free(id, before) > 0 && free(id, after) <= 0) : []
+    const ids = [...new Set([...low, ...out].map(({ id }) => id))]
+    if (ids.length) await raiseAlert(ctx, ['stock'], { variants: ids })
   }
   return results.map(({ ref, before, after }) => ({ variant: ref, before, stock: after }))
 }

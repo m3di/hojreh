@@ -1,6 +1,7 @@
 import { asc, eq, inArray } from 'drizzle-orm'
 import type { Attention, FulfilmentState, PaymentState } from '../../../shared/orders'
 import { orderEvents, orderItems, orders, payments, refunds, stockReservations, variants } from '../../db/schema'
+import { alertChange } from '../../alerts/raise'
 import { getSecretBox } from '../../runtime'
 import { actorLabel } from '../actor'
 import { moveStock, sellableStock } from '../catalog/stock'
@@ -36,8 +37,10 @@ export async function record(ctx: OperationContext, orderId: number, type: strin
 export type OrderChange = Partial<Pick<OrderRow,
   'paymentState' | 'fulfilment' | 'stockState' | 'holdUntil' | 'cancelReason' | 'attention' | 'carrier' | 'trackingCode' | 'trackingUrl' | 'transferReference'>>
 
-export async function saveOrder(ctx: OperationContext, id: number, change: OrderChange) {
-  await ctx.db.update(orders).set(change).where(eq(orders.id, id))
+/** Saves a change of an order, and lets staff know when it is something to know about. `order` is how it was before. */
+export async function saveOrder(ctx: OperationContext, order: OrderRow, change: OrderChange) {
+  await ctx.db.update(orders).set(change).where(eq(orders.id, order.id))
+  await alertChange(ctx, order, change)
 }
 
 /** What the audit log and the timeline show of an order: states, never the customer. */

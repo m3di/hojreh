@@ -145,7 +145,7 @@ async function reconcile(services: PaymentServices) {
 }
 
 /** The jobs of this release. */
-export function jobHandler(services: PaymentServices): JobHandler {
+export function paymentJobs(services: PaymentServices): JobHandler {
   return async (job, now) => {
     switch (job.type) {
       case 'payment.check': return followPayment(services, job.payload.payment, now)

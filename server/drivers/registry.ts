@@ -1,9 +1,10 @@
 import { and, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
-import { isSecretField } from '../../shared/private-fields'
+import { isSecretField, isSecretsDestination } from '../../shared/private-fields'
 import type { Database, Transaction } from '../db/client'
 import { driverSettings, secrets } from '../db/schema'
 import type { SecretBox } from '../security/secret-box'
+import { telegram } from './messaging/telegram'
 import { cashOnDelivery } from './payment/cash-on-delivery'
 import { manualTransfer } from './payment/manual-transfer'
 import { testPayment } from './payment/test'
@@ -14,7 +15,7 @@ import type { DriverDefinition, DriverKind, DriverKinds, DriverRuntime } from '.
 /** Every driver in this build. To add one, write its folder and list it here. */
 // Definitions differ in their settings type, which only matters inside each one.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const drivers: DriverDefinition<any, any>[] = [localStorage, zarinpal, manualTransfer, cashOnDelivery, testPayment]
+export const drivers: DriverDefinition<any, any>[] = [localStorage, zarinpal, manualTransfer, cashOnDelivery, testPayment, telegram]
 
 export function findDriver(kind: string, id: string): DriverDefinition | undefined {
   return drivers.find(driver => driver.kind === kind && driver.id === id)
@@ -22,6 +23,11 @@ export function findDriver(kind: string, id: string): DriverDefinition | undefin
 
 export function secretFieldNames(driver: DriverDefinition): string[] {
   return Object.entries(driver.settings.shape).filter(([, field]) => isSecretField(field)).map(([name]) => name)
+}
+
+/** The settings that decide which server the secrets go to. */
+export function destinationFieldNames(driver: DriverDefinition): string[] {
+  return Object.entries(driver.settings.shape).filter(([, field]) => isSecretsDestination(field)).map(([name]) => name)
 }
 
 export function secretName(driver: Pick<DriverDefinition, 'kind' | 'id'>, field: string): string {
@@ -64,6 +70,8 @@ export function describeDriver(driver: DriverDefinition) {
     alwaysOn: driver.alwaysOn ?? false,
     settingsSchema: z.toJSONSchema(driver.settings, { io: 'input' }),
     secretFields: secretFieldNames(driver),
+    /** When one of these changes, the stored secrets have to be entered again. */
+    destinationFields: destinationFieldNames(driver),
   }
 }
 

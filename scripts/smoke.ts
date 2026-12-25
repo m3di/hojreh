@@ -4,20 +4,21 @@ import type { ChildProcess } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { connect, createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client'
 import pg from 'pg'
 import { TestOAuthProvider } from '../tests/support/oauth-client.ts'
+import { BOT_TOKEN, startTelegram } from '../tests/support/telegram.ts'
 import { MERCHANT, startZarinpal } from '../tests/support/zarinpal.ts'
 import { startPostgres } from './postgres.ts'
 
 /**
  * Starts the built server on a new database and uses it over HTTP: setup, sign-in, a theme change and
  * its publication, an agent that signs in and does the same with an approval, a purchase that is paid at a local stand-in
- * for Zarinpal, then a restart. Run `npm run build` first, or give a container image to use instead:
+ * for Zarinpal and told to staff through one for Telegram, then a restart. Run `npm run build` first, or give a container image to use instead:
  * npm run smoke -- --image hojreh:check
  */
 const image = process.argv[2] === '--image' ? process.argv[3] : undefined
@@ -32,6 +33,7 @@ const { port } = probe.address() as AddressInfo
 probe.close()
 
 const bank = await startZarinpal()
+const messenger = await startTelegram()
 const origin = `http://127.0.0.1:${port}`
 const env = {
   PATH: process.env.PATH,
@@ -42,6 +44,7 @@ const env = {
   HOJREH_SECRET_KEY: randomBytes(32).toString('base64'),
   HOJREH_DATA_DIR: folder,
   HOJREH_TEST_ZARINPAL_URL: bank.url,
+  HOJREH_TEST_TELEGRAM_URL: messenger.url,
   HOJREH_TEST_PAYMENTS: 'true',
   HOJREH_UPDATE_CHECK: 'false',
 }
@@ -99,8 +102,18 @@ const operation = (name: string, input: unknown) => post(`/api/panel/operations/
 async function sql(query: string) {
   const client = new pg.Client({ connectionString: database.url })
   await client.connect()
-  await client.query(query)
+  const { rows } = await client.query(query)
   await client.end()
+  return rows as Record<string, unknown>[]
+}
+
+/** Jobs run every few seconds. */
+async function until(what: string, isTrue: () => boolean | Promise<boolean>) {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (await isTrue()) return
+    await new Promise(done => setTimeout(done, 100))
+  }
+  throw new Error(`Waited too long until ${what}`)
 }
 
 const step = (name: string) => console.info(`✓ ${name}`)
@@ -322,7 +335,7 @@ try {
   assert.equal(answers[0].variants[0].stock, result.variants[0].stock + 10)
   const pages = [
     '', '/products', '/products/new', `/products/${sample.ref}`, '/products/prices', '/categories', '/categories/new', '/stock', '/media', '/theme', '/theme/style',
-    '/theme/layout', '/theme/home', '/theme/home/about', '/theme/home/new?type=rich-text', '/theme/links', '/theme/versions', '/pages', '/pages/new', `/pages/${about.ref}`, '/settings', '/staff', '/drivers', '/account',
+    '/theme/layout', '/theme/home', '/theme/home/about', '/theme/home/new?type=rich-text', '/theme/links', '/theme/versions', '/pages', '/pages/new', `/pages/${about.ref}`, '/settings', '/staff', '/drivers', '/alerts', '/account',
     '/approvals', '/connections', '/activity',
   ]
   for (const language of ['fa', 'en']) {
@@ -461,6 +474,18 @@ try {
     const text = await response.text()
     return { response, text, json: () => JSON.parse(text) }
   }
+  assert.equal((await operation('drivers.configure', { kind: 'messaging', id: 'telegram', enabled: true, patch: { token: BOT_TOKEN } })).status, 200)
+  assert.deepEqual((await operation('alerts.check', {})).body.result, { bot: messenger.state.username, problem: null })
+  const connecting = (await operation('alerts.create-link', { target: 'person', language: 'fa' })).body.result.link
+  messenger.say(5, 'who is this?', 'Stranger')
+  messenger.open(connecting.url, 42, 'Sample Owner')
+  const chats = async () => (await operation('alerts.list', {})).body.result.recipients as { name: string }[]
+  await until('the chat is connected', async () => (await chats()).length > 0)
+  assert.deepEqual((await chats()).map(({ name }) => name), ['Sample Owner'])
+  const alertsPage = (await page('/panel/alerts', { cookie })).html
+  assert(alertsPage.includes('Sample Owner') && !alertsPage.includes(BOT_TOKEN))
+  step('the owner connects a chat of the messenger with a link, and a stranger gets no answer')
+
   assert.equal((await operation('drivers.configure', { kind: 'payment', id: 'zarinpal', enabled: true, patch: { merchantId: MERCHANT } })).status, 200)
   assert.equal((await operation('selling.update', { patch: { delivery: [{ id: 'post', name: { en: 'Post' }, price: 500_000 }] } })).status, 200)
   const mug = (await (await fetch(`${origin}/api/storefront/products?language=en&q=mug`)).json()).list.products[0]
@@ -502,6 +527,13 @@ try {
   assert.match(log, new RegExp(`order/${placed.number}`), 'the failure is in the log')
   const seen = (await operation('orders.get', { order: placed.number })).body.result
   assert.deepEqual([seen.paymentState, seen.stock, seen.payments.length], ['paid', 'taken', 1])
+  const told = () => messenger.sent.filter(({ text }) => text.includes(placed.number))
+  await until('staff are told about the order', () => told().length > 0)
+  await until('nothing is left to do', async () => (await operation('alerts.list', {})).body.result.waiting === 0)
+  assert.deepEqual(told().map(({ chat }) => chat), ['42'])
+  assert.match(told()[0]!.text, new RegExp(`^سفارش تازه: ${placed.number}\\n[^]*${origin}/panel/orders/${placed.number}$`))
+  assert.doesNotMatch(JSON.stringify(messenger.sent), new RegExp(`Sample Buyer|Tehran|9123456789|Ceramic|${placed.key}`))
+  assert(messenger.sent.every(({ chat }) => chat === '42'))
   assert.equal((await operation('orders.ship', { order: placed.number, trackingCode: 'P-123' })).status, 200)
   const ordering = [
     ['/orders?show=all', placed.number], ['/orders?show=sending', 'سفارش‌ها'], [`/orders/${placed.number}`, 'P-123'], [`/orders/${placed.number}/slip`, 'Sample street 5'],
@@ -512,10 +544,28 @@ try {
     assert(shown.status === 200 && mainText(shown.html).includes(text), `/panel${path} shows ${text}`)
     assert(!shown.html.includes(MERCHANT), `/panel${path} keeps the merchant id to itself`)
   }
-  for (const secret of [placed.key, MERCHANT, '9123456789', callback.split('/').at(-1)!]) assert(!log.includes(secret), 'the log holds nothing of the purchase')
-  step('a visitor orders, pays at the bank and follows the order; a forged return changes nothing; staff see it in the panel')
+  for (const secret of [placed.key, MERCHANT, BOT_TOKEN, connecting.url.split('=')[1]!, '9123456789', callback.split('/').at(-1)!]) assert(!log.includes(secret), 'the log holds nothing of the purchase')
+  step('a visitor orders, pays at the bank and follows the order; a forged return changes nothing; staff get one message and see it in the panel')
 
-  await stop()
+  // A visitor on a slow line keeps the server from ending. It must not begin anything new meanwhile.
+  const jobIsLeft = async () => {
+    await sql('insert into jobs (type, key, payload) values (\'baskets.clean\', \'late\', \'{}\')')
+    await new Promise(done => setTimeout(done, 6000))
+    // This job is put back for the next hour when it is done.
+    return (await sql('delete from jobs where key = \'late\' returning run_at > now() as done'))[0]?.done === false
+  }
+  assert.equal(await jobIsLeft(), false, 'a job is done within seconds')
+  const slow = connect(port, '127.0.0.1')
+  slow.on('error', () => {})
+  slow.write(`POST /api/auth/login HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\norigin: ${origin}\r\ncontent-type: application/json\r\ncontent-length: 1000\r\n\r\n{`)
+  await new Promise(done => setTimeout(done, 200))
+  const stopped = stop()
+  assert.equal(await jobIsLeft(), true, 'but not once the server is asked to stop')
+  assert.equal(server!.exitCode, null, 'the visitor still waits')
+  slow.destroy()
+  await stopped
+  step('no new job begins once the server is asked to stop, also while a visitor still waits')
+
   await start()
   assert.match(mainText((await visit(address)).text), /on its way.*P-123/)
   assert((await useTool('theme_get_draft')).revision > 0, 'the agent goes on after a restart')
@@ -544,6 +594,7 @@ catch (error) {
 finally {
   await stop()
   await bank.stop()
+  await messenger.stop()
   if (image) spawnSync('docker', ['volume', 'rm', '--force', volume])
   await database.stop()
   rmSync(folder, { recursive: true, force: true })

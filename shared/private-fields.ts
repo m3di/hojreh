@@ -17,21 +17,32 @@ export function personalField<Schema extends z.ZodType>(schema: Schema): Schema 
   return schema.meta({ ...schema.meta(), personal: true })
 }
 
+/**
+ * Marks a setting that decides which server a driver's secrets are sent to, such as the address of an API. When it changes, the
+ * stored secrets are refused until they are entered again: otherwise whoever may change the address could have them sent to
+ * themselves. Apply it last, as with `personalField()`.
+ */
+export function secretsGoTo<Schema extends z.ZodType>(schema: Schema): Schema {
+  return schema.meta({ ...schema.meta(), secretsGoTo: true })
+}
+
 export type PrivateMark = 'secret' | 'personal'
 
-/** The field's own mark, also when it is wrapped in `.optional()` and the like. */
-export function privateMark(schema: z.core.$ZodType): PrivateMark | null {
-  const meta = z.globalRegistry.get(schema)
-  if (meta?.secret === true) return 'secret'
-  if (meta?.personal === true) return 'personal'
+/** Whether the field has the mark itself, also when it is wrapped in `.optional()` and the like. */
+function hasMark(schema: z.core.$ZodType, mark: string): boolean {
+  if (z.globalRegistry.get(schema)?.[mark] === true) return true
   const { def } = (schema as z.core.$ZodTypes)._zod
   switch (def.type) {
     case 'optional':
     case 'nullable':
     case 'default':
-    case 'prefault': return privateMark(def.innerType)
-    default: return null
+    case 'prefault': return hasMark(def.innerType, mark)
+    default: return false
   }
 }
 
+export const privateMark = (schema: z.core.$ZodType): PrivateMark | null =>
+  hasMark(schema, 'secret') ? 'secret' : hasMark(schema, 'personal') ? 'personal' : null
+
 export const isSecretField = (schema: z.core.$ZodType) => privateMark(schema) === 'secret'
+export const isSecretsDestination = (schema: z.core.$ZodType) => hasMark(schema, 'secretsGoTo')

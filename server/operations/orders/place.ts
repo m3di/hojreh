@@ -7,6 +7,7 @@ import { LANGUAGE_CODES } from '../../../shared/languages'
 import { personalField, secretField } from '../../../shared/private-fields'
 import { PROVINCES } from '../../../shared/regions'
 import type { Selling } from '../../../shared/selling'
+import { raiseAlert } from '../../alerts/raise'
 import { baskets, basketItems, orderItems, orders, payments, stockReservations } from '../../db/schema'
 import { enqueue } from '../../jobs/queue'
 import { newReference } from '../../security/tokens'
@@ -198,6 +199,8 @@ export const placeOrder = defineOperation({
     }
     await ctx.db.delete(basketItems).where(eq(basketItems.basketId, row.id))
     await ctx.db.update(baskets).set({ discountCode: null }).where(eq(baskets.id, row.id))
+    // One that is paid online is news once the money is there. Until then most are only somebody who looks around.
+    if (free || way.flow !== 'online') await raiseAlert(ctx, ['order'], { order: order.id })
     await record(ctx, order.id, 'placed', { total })
     ctx.audit({ target: order.number, after: { total, payment: way.id, delivery: method.id, goods: lines.length, ...discount && { discount: discount.code } } })
     return answer(order.number, waits && way.flow === 'online')

@@ -31,6 +31,7 @@ in the same change.
 | `server/operations/<area>/` | Operations. Each area exports a list that `server/operations/index.ts` joins |
 | `server/db/` | `migrations/*.sql` (source of truth), `schema/<area>.ts` (typed view), migration runner |
 | `server/drivers/<kind>/<id>/` | Drivers, listed in `registry.ts`; interfaces in `types.ts` |
+| `server/alerts/` | Messages to staff: which events, their words, sending and connecting a chat |
 | `server/auth/`, `server/security/` | Sessions, setup, passwords, OAuth, connections; encryption, redaction, rate limits |
 | `server/backup/` | Backups, and the command `hojreh` of the image. Imports only Node's modules, `pg`, and what `nuxt.config.ts` copies |
 | `docker/`, `compose.yaml` | Parts of the image, and what a server runs. The guide is `docs/deployment.md` |

@@ -158,7 +158,7 @@ export const sendTransferReference = defineOperation({
       const { hold, workingDays } = await readSelling(ctx)
       change.holdUntil = afterWorkingDays(ctx.now, hold.checkDays, workingDays, (await readDocumentRow(ctx, settings, settingsDocument)).doc.timeZone)
     }
-    await saveOrder(ctx, order.id, change)
+    await saveOrder(ctx, order, change)
     await record(ctx, order.id, 'transfer-sent')
     ctx.audit({ target: order.number, before: { transferSent: order.transferReference !== null }, after: { transferSent: true } })
     return { sent: true }

@@ -12,6 +12,7 @@ Working well
 - Pages such as About, Shipping or Returns: pages_create and pages_update change a draft, and pages_publish asks for it to go live.
 - Orders: orders_count_waiting says what there is to do. orders_list with waiting "sending" or "attention", then orders_get, orders_prepare and orders_ship. For payment-unclear, orders_check_payment asks the provider. payment-open needs nothing unless the customer says they paid. Cancelling, recording a refund, confirming a transfer or cash, and clearing attention need approval, and none of them moves money. An order with test: true was not really paid. Read orders_get_customer only when the task needs the person.
 - Photos and videos: media_request_upload for files on your computer, media_import for a public https address.
+- Alerts: alerts_list says whether staff get messages about orders in Telegram, and alerts_switch turns kinds on or off. A person connects chats at ${url}/panel/alerts.
 - Selling: selling_update sets delivery, limits and a pause for the whole shop; discounts_create adds a code.
 - Things have short references such as home/hero-1. Use them with your user too.
 - Errors have a stable code and say what would be accepted. On "conflict", read again before you repeat the change. On "rate_limited", wait as long as it says.

@@ -59,7 +59,7 @@ export const beginPayment = defineOperation({
     const last = order.placedAt.getTime() + LONGEST_HOLD
     const holdUntil = new Date(Math.max(order.holdUntil!.getTime(), Math.min(now + PAY_TIME, last)))
     if (holdUntil.getTime() - now < 2 * MINUTE) throw new OperationError('conflict', 'The time for paying is over.', { reason: 'not_payable' })
-    if (holdUntil > order.holdUntil!) await saveOrder(ctx, order.id, { holdUntil })
+    if (holdUntil > order.holdUntil!) await saveOrder(ctx, order, { holdUntil })
 
     const token = newToken('payment')
     ctx.markSecret(token)
@@ -165,7 +165,7 @@ async function updateMark(ctx: OperationContext, order: OrderRow, add: boolean) 
   const mark = await markOfOpen(ctx, order)
   const change = { attention: withOpenMark(order, mark) }
   if (change.attention === order.attention) return
-  await saveOrder(ctx, order.id, change)
+  await saveOrder(ctx, order, change)
   if (mark) await record(ctx, order.id, mark)
   ctx.audit({ target: order.number, before: stateOf(order), after: stateOf({ ...order, ...change }) })
 }
@@ -221,7 +221,7 @@ export const settlePayment = defineOperation({
     const goods = wantsMoney(known) && await tryStock(ctx, known)
     if (wantsMoney(known) && !goods) await releaseStock(ctx, order.id)
     const change = { attention: known.attention, ...planMoney(known, await moneyOf(ctx, order.id), goods) }
-    await saveOrder(ctx, order.id, change)
+    await saveOrder(ctx, order, change)
     await record(ctx, order.id, 'paid', { amount: payment.amount })
     if (order.fulfilment === 'cancelled' && change.fulfilment === 'new') await record(ctx, order.id, 'reopened')
     ctx.audit({ target: order.number, before: stateOf(order), after: { ...stateOf({ ...order, ...change }), amount: payment.amount, transaction: result.transactionId } })
@@ -266,7 +266,7 @@ export const endHold = defineOperation({
         ? { attention: withAttention(order, 'transfer-check') }
         : { paymentState: 'void', fulfilment: 'cancelled', cancelReason: 'unpaid', attention: withOpenMark(order, open) },
     }
-    await saveOrder(ctx, id, change)
+    await saveOrder(ctx, order, change)
     if (!sent) {
       await ctx.db.update(payments).set({ state: 'failed', failure: 'not paid in time' })
         .where(and(eq(payments.orderId, id), eq(payments.flow, 'transfer'), eq(payments.state, 'waiting')))
