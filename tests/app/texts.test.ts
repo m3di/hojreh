@@ -26,8 +26,8 @@ describe('the panel has a text for', () => {
       ...[...source.matchAll(/\brefuse\([^\n]*, '([a-z_]+)'\)/g)].map(match => match[1]!),
     ])
     expect(reasons.size).toBeGreaterThan(30)
-    // Why something ended, for the audit log. The page for connecting an app has its own texts for a wrong request.
-    const internal = ['setup', 'redirect_mismatch', 'request_invalid', 'resource_mismatch']
+    // Who the server acts as, or why something ended, for the audit log. The page for connecting an app has its own texts for a wrong request.
+    const internal = ['setup', 'alerts', 'redirect_mismatch', 'request_invalid', 'resource_mismatch']
     expect([...reasons].filter(reason => !internal.includes(reason) && !has(`errors.reason.${reason}`))).toEqual([])
   })
 
@@ -40,6 +40,12 @@ describe('the panel has a text for', () => {
     // An agent can never be given this one.
     expect(PERMISSIONS.filter(name => name !== 'mcp.connect' && !has(`panel.scope.${name}`))).toEqual([])
     expect(ROLES.filter(name => !has(`panel.role.${name}`) || !has(`panel.role.${name}.text`))).toEqual([])
+  })
+
+  it('the alerts that go on when an account is closed, where it is closed and where they are ended', () => {
+    const source = (file: string) => readFileSync(join(root, 'app/pages/panel', file), 'utf8')
+    expect(source('staff.vue')).toMatch(/lines: \[[^\]]*'panel\.staff\.disable\.alerts'/)
+    expect(source('alerts.vue')).toContain('panel.alerts.people.staff')
   })
 
   it('every section', () => {

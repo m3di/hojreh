@@ -3,8 +3,8 @@
 Milestones are in build order. There are no dates; each one is finished when its "done when" holds.
 The full feature scope is in [docs/features.md](docs/features.md).
 
-**Version 0.1** has most of milestones 1 to 4, and backups and upgrades from 6. What it has is in the [changelog](CHANGELOG.md);
-the boxes below are ticked once a whole line is done. **Next:** a Telegram bot that tells the owner about new orders.
+**Version 0.2** has most of milestones 1 to 4, and backups and upgrades from 6. What it has is in the [changelog](CHANGELOG.md);
+the boxes below are ticked once a whole line is done.
 
 ## 0. Design
 - [x] Scope, architecture and design documents
@@ -50,7 +50,8 @@ except for approvals and secrets.
 never oversell or double-charge.
 
 ## 5. Messages and customers
-- [ ] Messaging drivers: Android phone, one commercial SMS provider, email, log
+- [x] Alerts to staff in Telegram: orders, transfers, money that needs attention, low stock
+- [ ] Messaging drivers: Bale, Android phone, one commercial SMS provider, email, log
 - [ ] Order and shipment updates, phone login codes, guest tracking
 - [ ] Verified reviews, back-in-stock alerts
 

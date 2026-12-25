@@ -37,7 +37,7 @@ function requireReady(order: OrderRow, from: OrderRow['fulfilment'][]) {
 }
 
 async function apply(ctx: OperationContext, order: OrderRow, change: OrderChange, event: { type: string, data?: Record<string, unknown>, note?: string }, extra: object = {}) {
-  await saveOrder(ctx, order.id, change)
+  await saveOrder(ctx, order, change)
   await record(ctx, order.id, event.type, event.data, event.note)
   const next = { ...order, ...change }
   ctx.audit({ target: order.number, before: stateOf(order), after: { ...stateOf(next), ...extra } })
@@ -177,7 +177,7 @@ export const clearAttention = defineOperation({
       await ctx.db.update(payments).set({ state: 'failed', failure: `closed by a person: ${resolution}`, closedAt: ctx.now })
         .where(and(eq(payments.orderId, order.id), eq(payments.flow, 'online'), inArray(payments.state, ['starting', 'waiting'])))
     }
-    await saveOrder(ctx, order.id, change)
+    await saveOrder(ctx, order, change)
     await record(ctx, order.id, 'attention-cleared', { attention, ...resolution && { resolution } }, note)
     entries.forEach(entry => ctx.audit(entry))
     return { number: order.number, ...stateOf({ ...order, ...change }) }
@@ -204,7 +204,7 @@ export const collectCash = defineOperation({
   async run(ctx, { order: number }) {
     const { order, change, entries } = await planCash(ctx, number)
     await receive(ctx, order, null)
-    await saveOrder(ctx, order.id, change)
+    await saveOrder(ctx, order, change)
     if (order.fulfilment !== 'delivered') await record(ctx, order.id, 'delivered')
     await record(ctx, order.id, 'collected', { amount: order.total })
     entries.forEach(entry => ctx.audit(entry))
@@ -241,7 +241,7 @@ export const confirmTransfer = defineOperation({
     await receive(ctx, order, order.number)
     if (there) await takeStock(ctx, order, await itemsOf(ctx, order.id))
     else await releaseStock(ctx, order.id)
-    await saveOrder(ctx, order.id, change)
+    await saveOrder(ctx, order, change)
     await record(ctx, order.id, 'paid', { amount: order.total })
     if (order.fulfilment === 'cancelled' && change.fulfilment === 'new') await record(ctx, order.id, 'reopened')
     entries.forEach(entry => ctx.audit(entry))
@@ -302,7 +302,7 @@ export const cancelOrder = defineOperation({
     const { order, back, change, entries } = await planCancel(ctx, input)
     await releaseStock(ctx, order.id)
     if (back.length) await returnStock(ctx, order, back)
-    await saveOrder(ctx, order.id, change)
+    await saveOrder(ctx, order, change)
     // An online payment that is still open stays: it may turn out to be paid, and then has to go back.
     await ctx.db.update(payments).set({ state: 'failed', failure: 'order cancelled' }).where(and(eq(payments.orderId, order.id), eq(payments.state, 'waiting'), ne(payments.flow, 'online')))
     await record(ctx, order.id, 'cancelled', input.nothingArrived ? { resolution: 'nothing-was-paid' } : {}, input.note)
@@ -351,7 +351,7 @@ export const recordRefund = defineOperation({
   async run(ctx, input) {
     const { order, change, entries } = await planRefund(ctx, input)
     await ctx.db.insert(refunds).values({ orderId: order.id, amount: input.amount, reference: input.reference ?? null, at: ctx.now, actorLabel: actorLabel(ctx.actor) })
-    await saveOrder(ctx, order.id, change)
+    await saveOrder(ctx, order, change)
     await record(ctx, order.id, 'refunded', { amount: input.amount, currency: CURRENCY }, input.note)
     entries.forEach(entry => ctx.audit(entry))
     return { number: order.number, ...stateOf({ ...order, ...change }) }

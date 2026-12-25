@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { allFields, humanize, readForm, readSections } from '../../app/forms/fields'
 import type { Field, JsonSchema } from '../../app/forms/fields'
-import { changePatch, clashes, copy, faultProblems, findFaults, moveItem, rebase, startValue, submitForm, toInput } from '../../app/forms/values'
+import { changePatch, clashes, copy, faultProblems, findFaults, isMoved, moveItem, rebase, startValue, submitForm, toInput } from '../../app/forms/values'
 import { sections } from '../../app/sections'
 import { drivers } from '../../server/drivers/registry'
 import { translatedText } from '../../shared/translated'
@@ -13,6 +13,15 @@ const fieldOf = (schema: z.ZodType) => formOf({ it: schema }).fields[0]!
 
 /** A reference as documents keep it. */
 const stored = (prefix: string) => z.string().regex(new RegExp(`^${prefix}-[1-9]\\d{0,8}$`))
+
+it('sees when the secrets of a driver would go to another address', () => {
+  const form = formOf({ apiUrl: z.string().optional(), note: z.string().optional() })
+  const moved = (before: object, after: object) => isMoved(form, ['apiUrl'], { ...startValue(form) as object, ...before }, { ...startValue(form) as object, ...after })
+  expect(moved({}, { apiUrl: 'https://a.example' })).toBe(true)
+  expect(moved({ apiUrl: 'https://a.example' }, { apiUrl: 'https://b.example' })).toBe(true)
+  expect(moved({ apiUrl: 'https://a.example' }, { apiUrl: '' })).toBe(true)
+  expect(moved({}, { apiUrl: '', note: 'x' })).toBe(false)
+})
 
 describe('reading a schema', () => {
   it.each<[string, z.ZodType, Partial<Field>]>([

@@ -1,6 +1,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { setDefaultResultOrder } from 'node:dns'
 import { once } from 'node:events'
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -106,13 +107,34 @@ export async function installBuild(secretKey: string): Promise<Install> {
 }
 
 /**
+ * Publishes Caddy's ports on 127.0.0.1 only. The machines of GitHub may have a proxy of their own on 127.0.0.2:443, and then nothing
+ * else can have port 443 on all addresses. Compose reads this file by itself beside the unchanged `compose.yaml`, also beside that
+ * of an earlier release. `!override` replaces the list instead of adding to it, and needs Docker Compose 2.24.4 or newer.
+ */
+const LOCAL_PORTS = `services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+      - "127.0.0.1:443:443/udp"
+`
+
+/** What a server has: the `compose.yaml` as it was released. Only the addresses of the ports are different. */
+export function writeCompose(folder: string, compose: string) {
+  copyFileSync(compose, join(folder, 'compose.yaml'))
+  writeFileSync(join(folder, 'compose.override.yaml'), LOCAL_PORTS)
+}
+
+/**
  * Versions are images that Docker has already. Uses a real `compose.yaml` with Caddy: this one, or that of an earlier
  * release, because an upgrade does not replace the file on a server. Caddy's own authority signs the
- * certificate for `localhost`. Needs the ports 80, 443 and 3000, so only one of these runs at a time.
+ * certificate for `localhost`. Needs the ports 80, 443 and 3000 of 127.0.0.1, so only one of these runs at a time.
  */
 export async function installImage(secretKey: string, compose = resolve(import.meta.dirname, '../compose.yaml')): Promise<Install> {
   const folder = mkdtempSync(join(tmpdir(), 'hojreh-upgrade-'))
-  copyFileSync(compose, join(folder, 'compose.yaml'))
+  writeCompose(folder, compose)
+  // Often ::1 first, where nothing listens now. Node then goes on to 127.0.0.1, but this way it never meets another program there.
+  setDefaultResultOrder('ipv4first')
   const origin = 'https://localhost'
   const password = randomBytes(24).toString('hex')
   const docker = (args: string[], files = {}) => run('docker', ['compose', ...args], { cwd: folder, env: process.env }, files)

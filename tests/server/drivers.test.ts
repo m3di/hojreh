@@ -3,12 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { secretField } from '../../shared/private-fields'
+import { isSecretField, isSecretsDestination, secretField, secretsGoTo } from '../../shared/private-fields'
 import { auditLog, secrets } from '../../server/db/schema'
 import { defineDriver } from '../../server/drivers/define'
 import { testPayment } from '../../server/drivers/payment/test'
-import { describeDriver, drivers, loadDriver } from '../../server/drivers/registry'
+import { describeDriver, drivers, findDriver, loadDriver } from '../../server/drivers/registry'
 import { localStorage } from '../../server/drivers/storage/local'
 import type { PaymentDriver } from '../../server/drivers/types'
 import { configureDriver, listDrivers } from '../../server/operations/drivers'
@@ -125,6 +126,49 @@ describe('driver settings', () => {
     await database.db.update(secrets).set({ ciphertext: before!.ciphertext })
     await configure({ enabled: true })
     expect(await load()).not.toBeNull()
+  })
+
+  it('sends a stored secret to no other address: it has to be entered again, also while switched off and for the way back', async () => {
+    const relay = defineDriver({
+      kind: 'payment', id: 'relay', name: { fa: 'واسطه', en: 'Relay' }, capabilities: [],
+      settings: z.strictObject({ apiKey: secretField('API key'), backup: secretField('Another key').optional(), server: secretsGoTo(z.url()).optional(), note: z.string().optional() }),
+      create: settings => ({ start: async () => ({ type: 'offline', reference: JSON.stringify(settings) }), verify: async () => ({ status: 'pending' }) }),
+    })
+    drivers.push(relay)
+    try {
+      const change = (patch: object, enabled?: boolean) => database.run(configureDriver, { kind: 'payment', id: 'relay', enabled, patch: patch as Record<string, unknown> }, OWNER)
+      const again = (...paths: string[]) => ({ code: 'invalid_input', details: { issues: paths.map(path => ({ path, reason: 'secret_needed_again' })) } })
+      const [one, two] = ['https://one.example', 'https://two.example']
+      expect(describeDriver(relay).destinationFields).toEqual(['server'])
+      await change({ apiKey: KEY }, true)
+      await expect(change({ server: one })).rejects.toMatchObject(again('apiKey'))
+      await expect(change({ server: one }, false)).rejects.toMatchObject(again('apiKey'))
+      await change({ server: one, apiKey: KEY, backup: KEY }, false)
+      await expect(change({ server: two })).rejects.toMatchObject(again('apiKey', 'backup'))
+      await expect(change({ server: null, apiKey: KEY })).rejects.toMatchObject(again('backup'))
+      // One that cannot be read now can be read again when the old key is back.
+      const [stored] = await database.db.select().from(secrets).where(eq(secrets.name, 'driver/payment/relay/apiKey'))
+      await database.db.update(secrets).set({ ciphertext: 'broken' }).where(eq(secrets.name, stored!.name))
+      await expect(change({ server: two, backup: KEY })).rejects.toMatchObject(again('apiKey'))
+      await database.db.update(secrets).set({ ciphertext: stored!.ciphertext }).where(eq(secrets.name, stored!.name))
+      expect((await database.run(listDrivers, {}, OWNER)).find(item => item.id === 'relay')!.settings).toEqual({ server: one })
+      // The same address, another setting, or no secret left to send.
+      await change({ server: one, note: 'x' }, true)
+      await change({ server: null, apiKey: KEY, backup: null })
+      await change({ server: two, apiKey: null }, false)
+    }
+    finally {
+      drivers.splice(drivers.indexOf(relay), 1)
+    }
+  })
+
+  it('knows of every driver with secrets which setting is an address', () => {
+    for (const { id, settings } of drivers) {
+      const fields = Object.entries(settings.shape as Record<string, z.ZodType>)
+      if (!fields.some(([, field]) => isSecretField(field))) continue
+      for (const [name, field] of fields) if (/url|host|server|address|endpoint/i.test(name)) expect(isSecretsDestination(field), `${id}.${name}`).toBe(true)
+    }
+    expect(describeDriver(findDriver('messaging', 'telegram')!).destinationFields).toEqual(['apiUrl'])
   })
 
   it('refuses drivers and settings it does not know', async () => {

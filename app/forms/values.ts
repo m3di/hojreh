@@ -93,6 +93,15 @@ function withFields(value: Json, fields: Field[]): Json {
   return result
 }
 
+/**
+ * Whether one of the settings that decide where a driver's secrets go is another one than before. The stored secrets then have to be
+ * entered again, as the server demands too. An emptied field is the default address, which is another one as well.
+ */
+export function isMoved(form: GroupField, destinations: string[], before: unknown, after: unknown): boolean {
+  const [old, now] = [before, after].map(value => toInput(form, value) as Record<string, unknown>)
+  return destinations.some(key => !isEqual(old![key] ?? null, now![key] ?? null))
+}
+
 export type Fault = 'required' | 'too_long' | 'too_short' | 'too_small' | 'too_big' | 'too_few' | 'too_many' | 'bad_format' | 'not_whole'
 
 export interface FieldFault { path: string, fault: Fault, limit?: number }

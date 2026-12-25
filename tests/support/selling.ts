@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { jobs, orders, payments, variants } from '../../server/db/schema'
 import { loadDriver } from '../../server/drivers/registry'
+import { jobHandler } from '../../server/jobs/handler'
 import { runNextJob } from '../../server/jobs/worker'
 import { VISITOR } from '../../server/operations/actor'
 import { createProduct } from '../../server/operations/catalog/products'
@@ -11,7 +12,7 @@ import type { BasketView } from '../../server/operations/orders/basket'
 import { placeOrder } from '../../server/operations/orders/place'
 import { getOrder } from '../../server/operations/orders/read'
 import { updateSelling } from '../../server/operations/selling'
-import { jobHandler, startPayment } from '../../server/payments'
+import { startPayment } from '../../server/payments'
 import type { PaymentServices } from '../../server/payments'
 import { parseReference, toReference } from '../../shared/references'
 import { OWNER, testDatabase } from './database'
@@ -42,7 +43,7 @@ export async function testShop() {
     db, run, url: 'https://shop.example',
     driver: (id, options) => loadDriver(db, 'payment', id, { secretBox, runtime: driverRuntime, ...options }),
   }
-  const handler = jobHandler(services)
+  const handler = jobHandler(services, { db, run, url: services.url, driver: id => loadDriver(db, 'messaging', id, { secretBox, runtime: driverRuntime }) })
 
   return {
     pool, db, run, bank, services, handler,

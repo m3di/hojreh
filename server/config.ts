@@ -18,6 +18,8 @@ export interface Config {
   testPayments: boolean
   /** Tests only: a fake Zarinpal on this machine. */
   zarinpalUrl?: string
+  /** Tests only: a stand-in for Telegram on this machine. */
+  telegramUrl?: string
   /** Save the shop before a new version changes the database. */
   backupBeforeUpgrade: boolean
   /** How many backups made by the command `hojreh backup` stay. */
@@ -57,6 +59,11 @@ export function loadConfig(env: Env, options: { dev: boolean }): Config {
 
   const testPayments = options.dev || env.HOJREH_TEST_PAYMENTS === 'true'
   if (zarinpalUrl && !testPayments) problems.push('HOJREH_TEST_ZARINPAL_URL makes payments that are not real, so it needs HOJREH_TEST_PAYMENTS=true')
+  const telegramUrl = env.HOJREH_TEST_TELEGRAM_URL || undefined
+  if (telegramUrl && !/^http:\/\/127\.0\.0\.1:\d+$/.test(telegramUrl)) {
+    problems.push('HOJREH_TEST_TELEGRAM_URL is for tests and must be http://127.0.0.1:port')
+  }
+  if (telegramUrl && !testPayments) problems.push('HOJREH_TEST_TELEGRAM_URL is for tests, so it needs HOJREH_TEST_PAYMENTS=true')
   const backupsKept = Number(env.HOJREH_BACKUPS_KEPT || 7)
   if (!Number.isInteger(backupsKept) || backupsKept < 1) problems.push('HOJREH_BACKUPS_KEPT must be a whole number from 1')
 
@@ -71,6 +78,7 @@ export function loadConfig(env: Env, options: { dev: boolean }): Config {
     trustProxy: env.HOJREH_TRUST_PROXY === 'true',
     testPayments,
     zarinpalUrl,
+    telegramUrl,
     backupBeforeUpgrade: !options.dev && env.HOJREH_BACKUP_BEFORE_UPGRADE !== 'false',
     backupsKept,
     updateCheck: !options.dev && env.HOJREH_UPDATE_CHECK !== 'false',
@@ -87,6 +95,7 @@ export function configWarnings(config: Config): string[] {
   }
   if (config.testPayments) warnings.push('Test payments are allowed: with the test driver or a sandbox, orders count as paid without money.')
   if (config.zarinpalUrl) warnings.push('HOJREH_TEST_ZARINPAL_URL is set: Zarinpal payments go to a program on this machine and are not real.')
+  if (config.telegramUrl) warnings.push('HOJREH_TEST_TELEGRAM_URL is set: messages to staff go to a program on this machine and not to Telegram.')
   return warnings
 }
 

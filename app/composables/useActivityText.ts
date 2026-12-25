@@ -27,6 +27,7 @@ export function useActivityText() {
     if (target.startsWith('unknown-payment/')) return '/panel/unknown-payments'
     if (/^M-\d+$/.test(target)) return `/panel/media?item=${target}`
     if (/^T-\d+/.test(target)) return `/panel/pages/${target.split('/')[0]}`
+    if (target === 'alerts' || target.startsWith('alerts/') || target.startsWith('driver/messaging/')) return '/panel/alerts'
     if (target.startsWith('theme/')) return '/panel/theme'
     return target === 'settings' ? '/panel/settings' : null
   }

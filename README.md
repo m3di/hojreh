@@ -6,9 +6,9 @@
 over [MCP](https://modelcontextprotocol.io), and set up products, theme, homepage and promotions
 by describing what you want. A full admin panel shows everything the agent does and can do the same work.
 
-> **Status: early.** Version 0.1 sells: catalog, theme, guest checkout, orders, payment, panel and MCP. It has not run many
+> **Status: early.** Version 0.2 sells: catalog, theme, guest checkout, orders, payment, panel and MCP. It has not run many
 > real shops yet, and payment through Zarinpal has only been tested against a stand-in, so make a small real payment first.
-> There are no messages to customers or staff yet. [Install it](docs/deployment.md) · [Roadmap](ROADMAP.md)
+> Staff get alerts in Telegram; there are no messages to customers yet. [Install it](docs/deployment.md) · [Roadmap](ROADMAP.md)
 
 ## Principles
 

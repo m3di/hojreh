@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { mergePatch } from '../../../shared/merge-patch'
-import { describeDriver, drivers, findDriver, isTestDriver, readSecrets, secretFieldNames, secretName } from '../../drivers/registry'
+import { describeDriver, destinationFieldNames, drivers, findDriver, isTestDriver, readSecrets, secretFieldNames, secretName } from '../../drivers/registry'
 import { driverSettings, secrets } from '../../db/schema'
 import { getDriverRuntime, getSecretBox } from '../../runtime'
 import { defineOperation } from '../define'
@@ -77,6 +77,18 @@ export const configureDriver = defineOperation({
     if (problems.length) {
       throw new OperationError('invalid_input', `Settings for ${kind}/${id} are not valid`, {
         issues: publicIssues({ issues: problems } as z.core.$ZodError),
+      })
+    }
+
+    // The stored secrets were meant for the old address. Also while switched off, and for the way back to the default: both would
+    // otherwise be a step towards sending them where the owner never entered them for.
+    const isMoved = destinationFieldNames(driver).some(field => JSON.stringify(merged[field] ?? null) !== JSON.stringify(current.settings[field] ?? null))
+    const kept = [...Object.keys(stored), ...unreadable].filter(field => typeof patch[field] !== 'string' && patch[field] !== null)
+    if (isMoved && kept.length) {
+      throw new OperationError('invalid_input', `The new address would get the stored ${kept.join(', ')}. Enter it again in the same change.`, {
+        issues: publicIssues({
+          issues: kept.map(field => ({ code: 'custom', path: [field], message: 'Has to be entered again for another address', params: { reason: 'secret_needed_again' } })),
+        } as unknown as z.core.$ZodError),
       })
     }
 

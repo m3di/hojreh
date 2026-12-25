@@ -1,6 +1,8 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, gt, sql } from 'drizzle-orm'
 import type { Database, Transaction } from '../db/client'
+import type { AlertKind } from '../../shared/alerts'
 import { jobs } from '../db/schema'
+import type { AlertData } from '../db/schema'
 
 /** Every kind of job with what it needs. References only: rows can stay for a while, so no names, phones or addresses. */
 export interface JobPayloads {
@@ -12,6 +14,10 @@ export interface JobPayloads {
   'order.end-hold': { order: number }
   /** Deletes baskets that nobody came back to. */
   'baskets.clean': Record<string, never>
+  /** Tells staff about something that happened `at` this time. */
+  'alert.deliver': { event: string, kinds: AlertKind[], data: AlertData, at: string }
+  /** Looks whether somebody has opened a link for connecting a chat, while it is valid. */
+  'alert.connect': { link: string }
 }
 
 export type JobType = keyof JobPayloads
@@ -50,6 +56,10 @@ export async function claimJob(db: Database, now = new Date()): Promise<Claimed 
 const mine = (job: Claimed) => and(eq(jobs.id, job.id), eq(jobs.lease, job.lease))
 
 export const finishJob = (db: Database, job: Claimed) => db.delete(jobs).where(mine(job))
+
+/** Lets waiting jobs of a type go on at once, such as when what they waited for has been repaired. */
+export const wakeJobs = (db: Database | Transaction, type: JobType, now: Date) =>
+  db.update(jobs).set({ runAt: now }).where(and(eq(jobs.type, type), gt(jobs.runAt, now)))
 
 /** Puts the job back. `attempts` starts again when it went well and simply has to go on later. */
 export const postponeJob = (db: Database, job: Claimed, runAt: Date, options: { wentWell: boolean }) =>

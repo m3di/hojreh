@@ -44,8 +44,8 @@ export function getDriver<Kind extends DriverKind>(kind: Kind, id: string, optio
 }
 
 export function getDriverRuntime(): DriverRuntime {
-  const { url, uploadsDir, testPayments, zarinpalUrl } = getConfig()
-  return { url, uploadsDir, testDrivers: testPayments, zarinpalUrl }
+  const { url, uploadsDir, testPayments, zarinpalUrl, telegramUrl } = getConfig()
+  return { url, uploadsDir, testDrivers: testPayments, zarinpalUrl, telegramUrl }
 }
 
 export async function startServices(env: Record<string, string | undefined>, options: {

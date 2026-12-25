@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+### Added
+- Alerts: staff get a message in Telegram about new orders, transfers that customers say they sent, money that needs attention
+  and low stock, each switched per person or group, in Persian or English. The panel connects a chat with a link that works
+  once. Messages name no customer unless that is turned on. The address of the API can be changed for servers that cannot reach Telegram;
+  the token then has to be entered again
+- Tools for agents to see whether alerts work and to turn kinds on or off
+
 ## [0.1.0] - 2026-12-25
 
 ### Added

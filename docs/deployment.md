@@ -222,6 +222,31 @@ A registry of your own works too: `HOJREH_IMAGE=registry.example/hojreh` in `.en
 **Certificates.** The authority must reach your server on port 80 or 443 from abroad, also for renewals. If it cannot, get
 a certificate in another way, for example with a DNS record, and use your own proxy. Watch its expiry date.
 
+**Telegram alerts.** Many servers in Iran cannot reach `api.telegram.org`. Try it on the server; 302 or 200 is a good answer:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' --max-time 15 https://api.telegram.org
+```
+
+If it is not reachable, the shop sells as before and the panel says so on the page Alerts. For the messages you then need another address of the
+Bot API, on a server abroad that you run or trust: your own [Bot API server](https://github.com/tdlib/telegram-bot-api) behind a proxy with
+HTTPS, or a proxy that passes everything on. For nginx, inside a `server` block with a certificate:
+
+```nginx
+location ~ ^/bot[0-9]+: {
+  # The address holds the token.
+  access_log off;
+  error_log /dev/null crit;
+  proxy_pass https://api.telegram.org;
+  proxy_set_header Host api.telegram.org;
+  proxy_ssl_server_name on;
+}
+```
+
+Enter its address, such as `https://relay.example`, under "Another address of the API". It must be public, with `https://` and
+without a port. **Whoever runs it can read the token and every message, and write as your bot.** If you stop trusting it, get a new token
+from @BotFather. Do not use a public relay of strangers.
+
 ## When something is wrong
 
 Start with `docker compose ps` and `docker compose logs --tail 50 app` (or `caddy`, `db`).
@@ -243,6 +268,7 @@ Start with `docker compose ps` and `docker compose logs --tail 50 app` (or `cadd
 | Uploads are refused | At least 500 MB of disk must stay free |
 | All staff are locked out after failed sign-ins | `HOJREH_TRUST_PROXY=true` is missing behind the proxy |
 | The one-time token is gone | `docker compose restart app` prints a new one while there is no owner |
+| No alerts in Telegram | The panel's page Alerts names the reason. See [Servers in Iran](#servers-in-iran-or-for-visitors-in-iran) when Telegram is not reachable |
 | Claude cannot connect | `HOJREH_URL` must be exactly the address people open, with `https://` |
 
 After a crash or a power cut, the next start removes unfinished uploads and goes on. Migrations run in one transaction, so

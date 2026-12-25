@@ -1,6 +1,7 @@
 {
   "releases": [
-    "0.1.0"
+    "0.1.0",
+    "0.2.0"
   ],
   "migrations": {
     "202612230900_foundation": "4d76d200e3d43e42623688da57c17d7a19f9107aa710264b83b6a5e365b0ba2a",
@@ -12,6 +13,7 @@
     "202612242100_media_focus": "51771c1bd8b39a51f44893edaedd8f8740ebdba59b2a63def16f373abed79da5",
     "202612250900_media_uploads": "40e98c13cf51f19f53440bfb5fc92874e9d20b8fc473717ab0e7cb16c2eb1794",
     "202612251000_delivery_collect": "858f42a204cf27eca9dfece0bb85ab26375cb6db49015053fbb4697e3bfd9042",
-    "202612251100_client_source": "8549da2baab5924903ec36bc0ebb8fd6afe9623418c0dfcb5c51cc2a330da0bd"
+    "202612251100_client_source": "8549da2baab5924903ec36bc0ebb8fd6afe9623418c0dfcb5c51cc2a330da0bd",
+    "202612251300_alerts": "7f4f5ac850563246b362c06b1a8a1b00cb99c8d452c863ea761d6c42df32b855"
   }
 }

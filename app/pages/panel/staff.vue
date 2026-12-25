@@ -99,7 +99,7 @@ async function resetPassword(person: Person) {
 async function setDisabled(person: Person, disabled: boolean) {
   if (disabled && !await confirm({
     title: { key: 'panel.staff.disable.title', values: { name: person.name } },
-    lines: [{ key: 'panel.staff.disable.text' }],
+    lines: [{ key: 'panel.staff.disable.text' }, { key: 'panel.staff.disable.alerts' }],
     confirm: 'panel.staff.disable',
     danger: true,
   })) return

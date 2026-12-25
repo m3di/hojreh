@@ -7,9 +7,9 @@ To connect one, see [Connecting an agent](connecting.md).
 
 | Level | Behaviour | Examples |
 |---|---|---|
-| **Direct** | Applied at once and logged with the old values. Theme changes go to a draft first | Edit a product, stock, category order, suspend ordering |
+| **Direct** | Applied at once and logged with the old values. Theme changes go to a draft first | Edit a product, stock, category order, suspend ordering, turn kinds of alerts on or off |
 | **Approval** | Saved as a request that shows what would change; a person approves in the panel | Publish a theme, bulk price changes, deletion, refunds, giving goods away |
-| **Never** | Not available through MCP | Payment keys and other secrets, staff accounts and roles, the audit log, SQL, code, approving a draft |
+| **Never** | Not available through MCP | Payment keys and other secrets, who gets alerts and what they say, staff accounts and roles, the audit log, SQL, code, approving a draft |
 
 Approval happens only in the panel, by a signed-in person whose role allows the change. An agent cannot
 approve its own request.
