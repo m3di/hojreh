@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-25
+
 ### Added
 - Design documents and roadmap
 - Foundation: operations with permissions and audit log, staff login and first-owner setup, Persian and

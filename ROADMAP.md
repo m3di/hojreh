@@ -3,7 +3,10 @@
 Milestones are in build order. There are no dates; each one is finished when its "done when" holds.
 The full feature scope is in [docs/features.md](docs/features.md).
 
-## 0. Design: current
+**Version 0.1** has most of milestones 1 to 4, and backups and upgrades from 6. What it has is in the [changelog](CHANGELOG.md);
+the boxes below are ticked once a whole line is done. **Next:** a Telegram bot that tells the owner about new orders.
+
+## 0. Design
 - [x] Scope, architecture and design documents
 - [ ] Prove the Android SMS gateway can use the shop as its server without Google push
 
