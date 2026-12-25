@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Fixed
+- ChatGPT can connect: an app that prefers a key of its own but also does without is no longer refused
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

@@ -234,6 +234,26 @@ describe('signing in', () => {
     expect(await database.db.select().from(oauthClients).where(eq(oauthClients.id, CLAUDE_CODE))).toEqual([])
   })
 
+  it('lets ChatGPT in, which prefers a key of its own but also does without', async () => {
+    const id = 'https://chatgpt.com/oauth/client.json'
+    const redirect_uri = 'https://chatgpt.com/connector_platform_oauth_redirect'
+    const verifier = 'v'.repeat(64)
+    const request = {
+      response_type: 'code', client_id: id, redirect_uri, state: 's', resource: `${URL_}/mcp`,
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+    }
+    const { client } = await oauth.describe(request, owner)
+    expect(client).toEqual({ name: 'ChatGPT', host: 'chatgpt.com' })
+    const { redirectTo } = await oauth.authorize(request, ['catalog.read'], owner)
+    const back = new URL(redirectTo)
+    expect(back.origin + back.pathname).toBe(redirect_uri)
+    expect(back.searchParams.get('iss')).toBe(URL_)
+    const tokens = await oauth.token(new URLSearchParams({
+      grant_type: 'authorization_code', code: back.searchParams.get('code')!, client_id: id, redirect_uri, code_verifier: verifier, resource: `${URL_}/mcp`,
+    }))
+    expect(tokens).toMatchObject({ token_type: 'Bearer', scope: 'catalog.read' })
+  })
+
   it('accepts only a document that describes itself', async () => {
     const id = 'https://app.example/client.json'
     const request = {
@@ -245,6 +265,8 @@ describe('signing in', () => {
     documents[id] = { ...good, client_id: 'https://other.example/client.json' }
     expect(await reason()).toBe('client_invalid')
     documents[id] = { ...good, token_endpoint_auth_method: 'client_secret_basic' }
+    expect(await reason()).toBe('client_invalid')
+    documents[id] = { ...good, token_endpoint_auth_method: 'none', token_endpoint_auth_methods_supported: ['private_key_jwt'] }
     expect(await reason()).toBe('client_invalid')
     documents[id] = good
     expect(await reason()).toBe('App one')
